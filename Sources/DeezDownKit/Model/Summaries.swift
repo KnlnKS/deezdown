@@ -4,7 +4,7 @@ import Foundation
 public protocol Searchable: Sendable, Identifiable {
     static var searchKind: SearchKind { get }
     var link: DeezerLink { get }
-    init(gateway: JSONValue)
+    init(gateway: JSON)
 }
 
 public struct TrackSummary: Searchable, Equatable, Hashable {
@@ -24,7 +24,7 @@ public struct TrackSummary: Searchable, Equatable, Hashable {
 
     public var link: DeezerLink { .track(id) }
 
-    public init(gateway: JSONValue) {
+    public init(gateway: JSON) {
         id = gateway["SNG_ID"].stringValue ?? "0"
         title = (gateway["SNG_TITLE"].stringValue ?? "").withVersion(gateway["VERSION"].stringValue)
         artist = gateway["ART_NAME"].stringValue ?? ""
@@ -36,7 +36,7 @@ public struct TrackSummary: Searchable, Equatable, Hashable {
         explicit = gateway.isExplicit("EXPLICIT_TRACK_CONTENT", else: "EXPLICIT_LYRICS")
         position = gateway["TRACK_POSITION"].intValue ?? gateway["TRACK_NUMBER"].intValue
         discNumber = gateway["DISK_NUMBER"].intValue ?? 1
-        previewURL = gateway["MEDIA"].arrayValue
+        previewURL = gateway["MEDIA"].array
             .first { $0["TYPE"].stringValue == "preview" }
             .flatMap { URL(string: $0["HREF"].stringValue ?? "") }
     }
@@ -56,7 +56,7 @@ public struct AlbumSummary: Searchable, Equatable, Hashable {
 
     public var link: DeezerLink { .album(id) }
 
-    public init(gateway: JSONValue) {
+    public init(gateway: JSON) {
         id = gateway["ALB_ID"].stringValue ?? "0"
         title = gateway["ALB_TITLE"].stringValue ?? ""
         artist = gateway["ART_NAME"].stringValue ?? ""
@@ -71,7 +71,7 @@ public struct AlbumSummary: Searchable, Equatable, Hashable {
         recordType = RecordType(gatewayType: gateway["TYPE"].stringValue, publicType: nil)
     }
 
-    init(publicData: JSONValue) {
+    init(publicData: JSON) {
         id = publicData["id"].stringValue ?? "0"
         title = publicData["title"].stringValue ?? ""
         artist = publicData["artist"]["name"].stringValue ?? ""
@@ -93,7 +93,7 @@ public struct ArtistSummary: Searchable, Equatable, Hashable {
 
     public var link: DeezerLink { .artist(id, tab: .all) }
 
-    public init(gateway: JSONValue) {
+    public init(gateway: JSON) {
         id = gateway["ART_ID"].stringValue ?? "0"
         name = gateway["ART_NAME"].stringValue ?? ""
         picture = Artwork(md5: gateway["ART_PICTURE"].stringValue ?? "", kind: .artist)
@@ -112,7 +112,7 @@ public struct PlaylistSummary: Searchable, Equatable, Hashable {
 
     public var link: DeezerLink { .playlist(id) }
 
-    public init(gateway: JSONValue) {
+    public init(gateway: JSON) {
         id = gateway["PLAYLIST_ID"].stringValue ?? "0"
         title = gateway["TITLE"].stringValue ?? ""
         owner = gateway["PARENT_USERNAME"].stringValue ?? ""
@@ -121,7 +121,7 @@ public struct PlaylistSummary: Searchable, Equatable, Hashable {
         description = gateway["DESCRIPTION"].stringValue ?? ""
     }
 
-    init(publicData: JSONValue) {
+    init(publicData: JSON) {
         id = publicData["id"].stringValue ?? "0"
         title = publicData["title"].stringValue ?? ""
         owner = publicData["user"]["name"].stringValue ?? ""
@@ -172,5 +172,5 @@ public struct ArtistDetail: Sendable, Equatable {
     public var summary: ArtistSummary
     public var biography: String
     public var topTracks: [TrackSummary]
-    public var albums: [ArtistTab: [AlbumSummary]]
+    public var albums: Discography
 }

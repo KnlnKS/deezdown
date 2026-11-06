@@ -19,8 +19,11 @@ enum StripeCrypto {
 
 struct StripeDecryptError: Error {}
 
+/// Deciphers a stream as it arrives: the first 2048 bytes of every 6144 are Blowfish CBC, and
+/// each group is deciphered in place in one buffer and handed on from there.
 final class StripeDecryptor {
     private let cryptor: CCCryptorRef
+    /// Bytes short of a whole group, waiting for the next chunk.
     private var pending: [UInt8] = []
     private var sawFirstBytes = false
 
@@ -45,58 +48,48 @@ final class StripeDecryptor {
         }
         guard status == kCCSuccess, let ref else { throw StripeDecryptError() }
         cryptor = ref
-        pending.reserveCapacity(StripeCrypto.groupSize)
+        pending.reserveCapacity(1 << 17)
     }
 
     deinit {
         CCCryptorRelease(cryptor)
     }
 
-    func consume(_ incoming: some Sequence<UInt8>) throws -> [UInt8] {
-        pending.append(contentsOf: incoming)
-        guard pending.count >= StripeCrypto.groupSize else { return [] }
-
-        let groups = pending.count / StripeCrypto.groupSize
-        let taken = groups * StripeCrypto.groupSize
-        var out = Array(pending[..<taken])
-        pending.removeFirst(taken)
-
-        for index in 0..<groups {
-            try decryptBlock(in: &out, at: index * StripeCrypto.groupSize)
+    func consume(_ chunk: some Collection<UInt8>, into emit: (UnsafeRawBufferPointer) throws -> Void) throws {
+        pending.append(contentsOf: chunk)
+        let whole = pending.count - pending.count % StripeCrypto.groupSize
+        guard whole > 0 else { return }
+        try pending.withUnsafeMutableBytes { buffer in
+            for offset in stride(from: 0, to: whole, by: StripeCrypto.groupSize) {
+                try decryptBlock(at: buffer.baseAddress! + offset)
+            }
+            try emitDepadded(UnsafeRawBufferPointer(rebasing: buffer[..<whole]), emit)
         }
-        return depadIfNeeded(out)
+        pending.removeFirst(whole)
     }
 
-    func finish() throws -> [UInt8] {
-        var out = pending
-        pending.removeAll(keepingCapacity: false)
-        if out.count >= StripeCrypto.blockSize {
-            try decryptBlock(in: &out, at: 0)
+    func finish(into emit: (UnsafeRawBufferPointer) throws -> Void) throws {
+        try pending.withUnsafeMutableBytes { buffer in
+            if buffer.count >= StripeCrypto.blockSize { try decryptBlock(at: buffer.baseAddress!) }
+            try emitDepadded(UnsafeRawBufferPointer(buffer), emit)
         }
-        return depadIfNeeded(out)
+        pending.removeAll()
     }
 
-    /// CommonCrypto deciphers in place, so the block never leaves the buffer.
-    private func decryptBlock(in buffer: inout [UInt8], at offset: Int) throws {
+    private func decryptBlock(at block: UnsafeMutableRawPointer) throws {
         var status = StripeCrypto.iv.withUnsafeBytes { CCCryptorReset(cryptor, $0.baseAddress) }
         guard status == kCCSuccess else { throw StripeDecryptError() }
-
         var moved = 0
-        status = buffer.withUnsafeMutableBytes { bytes in
-            let block = bytes.baseAddress! + offset
-            return CCCryptorUpdate(cryptor, block, StripeCrypto.blockSize, block, StripeCrypto.blockSize, &moved)
-        }
-        guard status == kCCSuccess, moved == StripeCrypto.blockSize else {
-            throw StripeDecryptError()
-        }
+        status = CCCryptorUpdate(cryptor, block, StripeCrypto.blockSize, block, StripeCrypto.blockSize, &moved)
+        guard status == kCCSuccess, moved == StripeCrypto.blockSize else { throw StripeDecryptError() }
     }
 
-    private func depadIfNeeded(_ buffer: [UInt8]) -> [UInt8] {
-        guard !sawFirstBytes, !buffer.isEmpty else { return buffer }
+    /// Some streams open with zeros ahead of the audio; an MP4's length field is the exception.
+    private func emitDepadded(_ bytes: UnsafeRawBufferPointer, _ emit: (UnsafeRawBufferPointer) throws -> Void) throws {
+        guard !sawFirstBytes, !bytes.isEmpty else { return try emit(bytes) }
         sawFirstBytes = true
-        guard buffer[0] == 0 else { return buffer }
-        if buffer.count >= 8, Array(buffer[4..<8]) == Array("ftyp".utf8) { return buffer }
-        guard let start = buffer.firstIndex(where: { $0 != 0 }) else { return [] }
-        return Array(buffer[start...])
+        if bytes[0] != 0 || (bytes.count >= 8 && bytes[4..<8].elementsEqual("ftyp".utf8)) { return try emit(bytes) }
+        guard let start = bytes.firstIndex(where: { $0 != 0 }) else { return }
+        try emit(UnsafeRawBufferPointer(rebasing: bytes[start...]))
     }
 }

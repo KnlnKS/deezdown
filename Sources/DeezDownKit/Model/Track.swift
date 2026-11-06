@@ -1,57 +1,66 @@
 import Foundation
 
-public struct Track: Sendable, Equatable {
-    public var id: String
-    public var title: String
-    public var duration: Int
-    public var trackNumber: Int
-    public var discNumber: Int
-    public var position: Int?
-    public var isrc: String
-    public var bpm: Double
-    public var gain: Double?
-    public var rank: Int
-    public var explicit: Bool
-    public var copyright: String
-    public var date: CustomDate?
-
-    public var mainArtist: ArtistRef
-    public var artistRefs: [ArtistRef]
-    public var artists: [String]
-    public var contributors: [String: [String]]
-
-    public var album: Album
-    public var playlist: Playlist?
-
-    public var filesizes: [Int: Int]
-    public var trackToken: String
-    public var trackTokenExpires: Int
-    public var md5Origin: String
-    public var fallbackID: String?
-    public var alternativeAlbumIDs: [String]
-    public var lyricsID: String
-    public var lyrics: Lyrics?
-
-    public var searched = false
-
-    public private(set) var artistsString = ""
-    public private(set) var mainArtistsString = ""
-    public private(set) var featuredArtistsString = ""
-    public private(set) var fullArtistsString = ""
-
-    public var isLocal: Bool { (Int(id) ?? 0) < 0 }
-    public var isEncoded: Bool { !md5Origin.isEmpty && md5Origin != "0" }
-
-    public func filesize(for format: TrackFormat) -> Int {
-        filesizes[format.rawValue] ?? 0
+struct Track: Sendable {
+    /// The credits deemix tags, in the order it writes them.
+    enum Role: String, CaseIterable {
+        case author, engineer, mixer, producer, writer, composer, musicpublisher
     }
 
-    public var tokenIsExpired: Bool {
+    var id: String
+    var title: String
+    var duration: Int
+    var trackNumber: Int
+    var discNumber: Int
+    var position: Int?
+    var isrc: String
+    var bpm: Double
+    var gain: Double?
+    var rank: Int
+    var explicit: Bool
+    var copyright: String
+    var date: CustomDate?
+
+    var mainArtist: ArtistRef
+    var artistRefs: [ArtistRef]
+    var artists: [String]
+    var contributors: [(role: Role, name: String)]
+
+    var album: Album
+    var playlist: Playlist?
+
+    /// One bit per format Deezer holds a file of, by raw value.
+    var formats: UInt16
+    var trackToken: String
+    var trackTokenExpires: Int
+    var isEncoded: Bool
+    var fallbackID: String?
+    var alternativeAlbumIDs: [String]
+    var lyricsID: String
+    var lyrics: Lyrics?
+
+    var searched = false
+
+    private(set) var artistsString = ""
+    private(set) var mainArtistsString = ""
+    private(set) var featuredArtistsString = ""
+    private(set) var fullArtistsString = ""
+
+    var isLocal: Bool { id.hasPrefix("-") }
+
+    func offers(_ format: TrackFormat) -> Bool { formats & 1 << format.rawValue != 0 }
+
+    func contributors(_ role: Role) -> [String] {
+        contributors.compactMap { $0.role == role ? $0.name : nil }
+    }
+
+    var tokenIsExpired: Bool {
         trackTokenExpires > 0 && Date().timeIntervalSince1970 > Double(trackTokenExpires)
     }
 
-    init(gateway: JSONValue, album: Album? = nil, playlist: Playlist? = nil) {
-        let refs = gateway["ARTISTS"].arrayValue.map(ArtistRef.init(gateway:))
+    /// `page` is the track's page, when it was read from one: only that carries its lyrics and
+    /// the other releases of its ISRC.
+    init(gateway: JSON, page: JSON = .null, album: Album? = nil, playlist: Playlist? = nil) {
+        let refs = gateway["ARTISTS"].array.map(ArtistRef.init(gateway:))
         let main = refs.first { $0.role == .main } ?? refs.first ?? ArtistRef(gateway: gateway)
 
         id = gateway["SNG_ID"].stringValue ?? "0"
@@ -72,8 +81,9 @@ public struct Track: Sendable, Equatable {
         mainArtist = main
         artistRefs = refs.isEmpty ? [main] : refs
         artists = Album.orderedNames(from: artistRefs)
-        contributors = gateway["SNG_CONTRIBUTORS"].objectValue.mapValues { value in
-            value.arrayValue.compactMap(\.stringValue)
+        let credits = gateway["SNG_CONTRIBUTORS"]
+        contributors = Role.allCases.flatMap { role in
+            credits[role.rawValue].array.compactMap { $0.stringValue.map { (role, $0) } }
         }
 
         self.album = album ?? Album(
@@ -85,34 +95,31 @@ public struct Track: Sendable, Equatable {
         )
         self.playlist = playlist
 
-        var sizes: [Int: Int] = [:]
-        for format in TrackFormat.allCases {
-            if let value = gateway["FILESIZE_\(format.apiName)"].intValue, value > 0 { sizes[format.rawValue] = value }
+        formats = TrackFormat.allCases.reduce(0) { formats, format in
+            (gateway[format.filesizeKey].intValue ?? 0) > 0 ? formats | 1 << format.rawValue : formats
         }
-        filesizes = sizes
-
         trackToken = gateway["TRACK_TOKEN"].stringValue ?? ""
         trackTokenExpires = gateway["TRACK_TOKEN_EXPIRE"].intValue ?? 0
-        md5Origin = gateway["MD5_ORIGIN"].stringValue ?? ""
+        let md5 = gateway["MD5_ORIGIN"]
+        isEncoded = !md5.isEmpty && md5.stringValue != "0"
         let fallback = gateway["FALLBACK"]["SNG_ID"].stringValue
         fallbackID = (fallback == nil || fallback == "0") ? nil : fallback
-        alternativeAlbumIDs = gateway["ALBUM_FALLBACK"]["data"].arrayValue
-            .filter {
-                ($0["RIGHTS"]["STREAM_SUB_AVAILABLE"].boolValue ?? false)
-                    || ($0["RIGHTS"]["STREAM_ADS_AVAILABLE"].boolValue ?? false)
-            }
-            .compactMap { $0["ALB_ID"].stringValue }
+        alternativeAlbumIDs = page["ISRC"]["data"].array.compactMap {
+            let rights = $0["RIGHTS"]
+            let streams = (rights["STREAM_SUB_AVAILABLE"].boolValue ?? false) || (rights["STREAM_ADS_AVAILABLE"].boolValue ?? false)
+            return streams ? $0["ALB_ID"].stringValue : nil
+        }
         lyricsID = gateway["LYRICS_ID"].stringValue ?? "0"
-        if gateway["LYRICS"] != .null { lyrics = Lyrics(results: gateway["LYRICS"]) }
+        if !page["LYRICS"].isNull { lyrics = Lyrics(results: page["LYRICS"]) }
     }
 }
 
 extension Track {
     /// deemix's applySettings, step for step.
-    public func applying(_ settings: DownloadSettings) -> Track {
+    func applying(_ settings: DownloadSettings) -> Track {
         var track = self
 
-        if settings.tags.savePlaylistAsCompilation, let playlist = track.playlist {
+        if settings.tags[.savePlaylistAsCompilation], let playlist = track.playlist {
             track.album.makePlaylistCompilation(playlist)
             track.trackNumber = track.position ?? track.trackNumber
             track.discNumber = 1
@@ -246,4 +253,9 @@ extension String {
         let short = title.replacingCharacters(in: range, with: "").trimmingCharacters(in: .whitespaces)
         return "\(short) \(version)".trimmingCharacters(in: .whitespaces)
     }
+}
+
+extension Track.Role {
+    /// deemix lists these under involved people; composers and publishers have tags of their own.
+    var isInvolvedPerson: Bool { self != .composer && self != .musicpublisher }
 }

@@ -34,29 +34,29 @@ public enum RecordType: String, Sendable {
     }
 }
 
-public struct Album: Sendable, Equatable {
-    public var id: String
-    public var title: String
-    public var mainArtist: ArtistRef
-    public var artists: [String]
-    public var cover = Artwork(md5: "", kind: .cover)
-    public var genres: [String] = []
-    public var label = "Unknown"
-    public var barcode = "Unknown"
-    public var recordType = RecordType.album
-    public var date: CustomDate?
-    public var trackTotal = 0
-    public var discTotal = 1
-    public var explicit = false
-    public var isPlaylistCompilation = false
+struct Album: Sendable {
+    var id: String
+    var title: String
+    var mainArtist: ArtistRef
+    var artists: [String]
+    var cover = Artwork(md5: "", kind: .cover)
+    var genres: [String] = []
+    var label = "Unknown"
+    var barcode = "Unknown"
+    var recordType = RecordType.album
+    var date: CustomDate?
+    var trackTotal = 0
+    var discTotal = 1
+    var explicit = false
+    var isPlaylistCompilation = false
 }
 
 extension Album {
-    init(gateway: JSONValue, publicData: JSONValue = .null) {
+    init(gateway: JSON, publicData: JSON = .null) {
         // As in deemix, the album's artists come from the public API: the gateway's album data
         // names its main artist without a picture and lists no others.
-        let contributors = publicData["contributors"].arrayValue.compactMap(ArtistRef.init(publicData:))
-        let refs = contributors.isEmpty ? gateway["ARTISTS"].arrayValue.map(ArtistRef.init(gateway:)) : contributors
+        let contributors = publicData["contributors"].array.compactMap(ArtistRef.init(publicData:))
+        let refs = contributors.isEmpty ? gateway["ARTISTS"].array.map(ArtistRef.init(gateway:)) : contributors
         let main =
             ArtistRef(publicData: publicData["artist"])
             ?? refs.first { $0.role == .main } ?? refs.first ?? ArtistRef(gateway: gateway)
@@ -70,7 +70,7 @@ extension Album {
             md5: gateway["ALB_PICTURE"].stringValue ?? publicData["md5_image"].stringValue ?? "",
             kind: .cover
         )
-        genres = publicData["genres"]["data"].arrayValue.compactMap { $0["name"].stringValue }
+        genres = publicData["genres"]["data"].array.compactMap { $0["name"].stringValue }
         label = gateway["LABEL_NAME"].stringValue ?? publicData["label"].stringValue ?? "Unknown"
         barcode = gateway["UPC"].stringValue ?? publicData["upc"].stringValue ?? "Unknown"
         recordType = RecordType(
@@ -87,12 +87,18 @@ extension Album {
         explicit = gateway.isExplicit("EXPLICIT_ALBUM_CONTENT") || (publicData["explicit_lyrics"].boolValue ?? false)
     }
 
+    /// A credit lists a handful of artists, so a scan beats hashing them.
     static func orderedNames(from refs: [ArtistRef]) -> [String] {
-        var seen = Set<String>()
-        return refs.compactMap { seen.insert($0.name.lowercased()).inserted ? $0.name : nil }
+        var seen: [String] = []
+        return refs.compactMap { ref in
+            let key = ref.name.lowercased()
+            guard !seen.contains(key) else { return nil }
+            seen.append(key)
+            return ref.name
+        }
     }
 
-    public mutating func makePlaylistCompilation(_ playlist: Playlist) {
+    mutating func makePlaylistCompilation(_ playlist: Playlist) {
         isPlaylistCompilation = true
         id = "pl_\(playlist.id)"
         title = playlist.title

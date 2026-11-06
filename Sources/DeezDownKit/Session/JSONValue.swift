@@ -1,5 +1,7 @@
 import Foundation
 
+/// A JSON tree to build and edit: request bodies and the settings file. Responses are read
+/// through `JSON` instead.
 public enum JSONValue: Sendable, Equatable {
     case null
     case bool(Bool)
@@ -11,28 +13,22 @@ public enum JSONValue: Sendable, Equatable {
 }
 
 extension JSONValue: Encodable {
-    /// Twice as fast as decoding through `Codable`, which has to try each type in turn and
-    /// build an error for every miss.
-    init(parsing data: Data) throws {
-        self.init(any: try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+    init(_ json: JSON) {
+        switch json.kind {
+        case .null: self = .null
+        case .false: self = .bool(false)
+        case .true: self = .bool(true)
+        case .number:
+            let text = json.stringValue ?? ""
+            self = Int(text).map(JSONValue.int) ?? Double(text).map(JSONValue.double) ?? .null
+        case .string: self = .string(json.stringValue ?? "")
+        case .array: self = .array(json.array.map(JSONValue.init))
+        case .object: self = .object(Dictionary(json.members.map { ($0.key, JSONValue($0.value)) }) { $1 })
+        }
     }
 
-    private init(any: Any) {
-        switch any {
-        case let string as String: self = .string(string)
-        case let number as NSNumber:
-            self =
-                if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                    .bool(number.boolValue)
-                } else if CFNumberIsFloatType(number) {
-                    .double(number.doubleValue)
-                } else {
-                    .int(number.intValue)
-                }
-        case let array as [Any]: self = .array(array.map(JSONValue.init(any:)))
-        case let object as [String: Any]: self = .object(object.mapValues(JSONValue.init(any:)))
-        default: self = .null
-        }
+    init(parsing data: Data) throws {
+        self.init(try JSON(parsing: data))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -47,75 +43,10 @@ extension JSONValue: Encodable {
         case .object(let value): try container.encode(value)
         }
     }
-}
-
-extension JSONValue {
-    public subscript(key: String) -> JSONValue {
-        if case .object(let dictionary) = self { return dictionary[key] ?? .null }
-        return .null
-    }
-
-    public subscript(index: Int) -> JSONValue {
-        if case .array(let values) = self, values.indices.contains(index) { return values[index] }
-        return .null
-    }
-
-    public var stringValue: String? {
-        switch self {
-        case .string(let value): value
-        case .int(let value): String(value)
-        case .double(let value): String(value)
-        case .bool(let value): value ? "1" : "0"
-        default: nil
-        }
-    }
-
-    public var intValue: Int? {
-        switch self {
-        case .int(let value): value
-        case .double(let value): Int(exactly: value.rounded(.towardZero))
-        case .string(let value): Int(value) ?? Double(value).flatMap { Int(exactly: $0.rounded(.towardZero)) }
-        case .bool(let value): value ? 1 : 0
-        default: nil
-        }
-    }
-
-    public var doubleValue: Double? {
-        switch self {
-        case .int(let value): Double(value)
-        case .double(let value): value
-        case .string(let value): Double(value)
-        default: nil
-        }
-    }
-
-    public var boolValue: Bool? {
-        switch self {
-        case .bool(let value): value
-        case .int(let value): value != 0
-        case .string(let value): ["1", "true", "yes"].contains(value.lowercased())
-        default: nil
-        }
-    }
-
-    public var arrayValue: [JSONValue] {
-        if case .array(let values) = self { return values }
-        return []
-    }
 
     public var objectValue: [String: JSONValue] {
         if case .object(let dictionary) = self { return dictionary }
         return [:]
-    }
-
-    public var isEmpty: Bool {
-        switch self {
-        case .null: true
-        case .array(let values): values.isEmpty
-        case .object(let dictionary): dictionary.isEmpty
-        case .string(let value): value.isEmpty
-        default: false
-        }
     }
 }
 
@@ -148,11 +79,5 @@ extension JSONValue {
     var leaves: [JSONValue] {
         guard case .object(let fields) = self, !fields.isEmpty else { return [self] }
         return fields.flatMap { key, value in value.leaves.map { .object([key: $0]) } }
-    }
-
-    /// A gateway record is explicit when the status under its content key says so, or, lacking
-    /// one, when its fallback flag does.
-    func isExplicit(_ content: String, else fallback: String? = nil) -> Bool {
-        (self[content]["EXPLICIT_LYRICS_STATUS"].intValue ?? fallback.flatMap { self[$0].intValue }) == 1
     }
 }

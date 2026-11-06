@@ -40,8 +40,8 @@ public enum ArtistTab: String, Sendable, Equatable, CaseIterable, Codable {
     /// Files a discography the way deezer-js does: the artist's own official releases under
     /// their record type, appearances as a featured artist apart, and other releases they
     /// lead under More. All holds everything but the featured appearances.
-    static func sorting(_ discography: [JSONValue], artistID: String) -> [ArtistTab: [AlbumSummary]] {
-        var tabs: [ArtistTab: [AlbumSummary]] = [:]
+    static func sorting(_ discography: [JSON], artistID: String) -> Discography {
+        var tabs = Discography()
         for entry in discography {
             let album = AlbumSummary(gateway: entry)
             let role = entry["ROLE_ID"].intValue ?? 0
@@ -57,10 +57,20 @@ public enum ArtistTab: String, Sendable, Equatable, CaseIterable, Codable {
                     nil
                 }
             guard let tab else { continue }
-            tabs[tab, default: []].append(album)
-            if tab != .featured { tabs[.all, default: []].append(album) }
+            tabs[tab].append(album)
+            if tab != .featured { tabs[.all].append(album) }
         }
         return tabs
+    }
+}
+
+/// An artist's releases under each tab; a tab with none reads as empty.
+public struct Discography: Sendable, Equatable {
+    private var tabs: [ArtistTab: [AlbumSummary]] = [:]
+
+    public subscript(tab: ArtistTab) -> [AlbumSummary] {
+        get { tabs[tab] ?? [] }
+        set { tabs[tab] = newValue }
     }
 }
 

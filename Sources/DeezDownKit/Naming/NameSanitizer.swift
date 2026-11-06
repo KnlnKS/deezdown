@@ -1,18 +1,39 @@
 import Foundation
 
 enum NameSanitizer {
-    static let illegal: Set<Character> = ["\0", "/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
+    /// One bit per ASCII byte HFS+/APFS or Finder refuses in a name, in two words.
+    private static let illegal: (low: UInt64, high: UInt64) = "\0/\\:*?\"<>|".utf8.reduce((0, 0)) { masks, byte in
+        byte < 64 ? (masks.low | 1 << byte, masks.high) : (masks.low, masks.high | 1 << (byte - 64))
+    }
+
+    static func isIllegal(_ byte: UInt8) -> Bool {
+        byte < 64 ? illegal.low >> byte & 1 != 0 : byte < 128 && illegal.high >> (byte - 64) & 1 != 0
+    }
+
+    static func isIllegal(_ character: Character) -> Bool {
+        character.asciiValue.map(isIllegal) ?? false
+    }
+
     /// APFS takes 255 UTF-8 bytes a name, and a track's name grows on disk by up to a Keep Both
     /// counter, its extension and the suffix it is written under.
     static let segmentLimit = 255 - " (999).flac.retag".utf8.count
 
-    /// Deezer titles routinely contain characters HFS+/APFS or Finder will not accept.
+    /// Deezer titles routinely contain characters HFS+/APFS or Finder will not accept. Plain
+    /// ASCII is already in canonical form, so only other text is normalised.
     static func fixName(_ name: String, replacer: String) -> String {
-        var output = ""
-        for character in name {
-            if illegal.contains(character) { output += replacer } else { output.append(character) }
+        var output = name
+        if name.utf8.contains(where: isIllegal) {
+            output = ""
+            output.reserveCapacity(name.utf8.count)
+            for scalar in name.unicodeScalars {
+                if scalar.isASCII, isIllegal(UInt8(scalar.value)) {
+                    output += replacer
+                } else {
+                    output.unicodeScalars.append(scalar)
+                }
+            }
         }
-        return output.precomposedStringWithCanonicalMapping
+        return output.utf8.allSatisfy { $0 < 0x80 } ? output : output.precomposedStringWithCanonicalMapping
     }
 
     /// Path components have a hard byte limit; cut whole characters rather than fail at write time.
@@ -31,8 +52,7 @@ enum NameSanitizer {
         while let last = trimmed.last, last == "." || last == " " || last.isNewline {
             trimmed.removeLast()
         }
-        let stripped = trimmed.replacingOccurrences(of: ".", with: "").trimmingCharacters(in: .whitespaces)
-        return stripped.isEmpty ? "dot" : trimmed
+        return trimmed.allSatisfy({ $0 == "." || ($0.isWhitespace && !$0.isNewline) }) ? "dot" : trimmed
     }
 
     static func component(_ name: String, replacer: String) -> String {
@@ -40,9 +60,10 @@ enum NameSanitizer {
     }
 
     static func pad(_ value: Int, total: Int, settings: DownloadSettings) -> String {
-        guard settings.padTracks else { return String(value) }
+        let digits = String(value)
+        guard settings.padTracks else { return digits }
         var width = settings.paddingSize > 0 ? settings.paddingSize : String(max(total, 1)).count
         if settings.padSingleDigit, width == 1 { width = 2 }
-        return String(format: "%0\(width)d", value)
+        return String(repeating: "0", count: max(0, width - digits.count)) + digits
     }
 }

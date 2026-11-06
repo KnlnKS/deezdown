@@ -4,7 +4,7 @@ import SwiftUI
 /// spans its container — a fixed card width would leave a widening gutter on the trailing
 /// edge — but their number is capped, so a wide window makes the artwork bigger rather than
 /// the rows longer.
-enum CardColumns {
+nonisolated enum CardColumns {
     static let minimumWidth: CGFloat = 180
     static let maximum = 6
 
@@ -14,24 +14,29 @@ enum CardColumns {
     }
 }
 
+extension View {
+    /// Keeps `columns` to what fits this view's width. It hears only when the count changes, not
+    /// at every step of a live resize, so the cards aren't rebuilt each frame.
+    func fittingColumns(_ columns: Binding<Int>) -> some View {
+        onGeometryChange(for: Int.self) { CardColumns.fitting($0.size.width) } action: { columns.wrappedValue = $0 }
+    }
+}
+
 struct CardGrid<Item: Identifiable, Card: View>: View {
     var items: [Item]
     @ViewBuilder var card: (Item) -> Card
 
-    @State private var available: CGFloat = 0
+    @State private var columns = CardColumns.fitting(0)
 
     var body: some View {
         LazyVGrid(
-            columns: Array(
-                repeating: GridItem(.flexible(), spacing: Metrics.cardGap, alignment: .top),
-                count: CardColumns.fitting(available)
-            ),
+            columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.cardGap, alignment: .top), count: columns),
             alignment: .leading,
             spacing: Metrics.cardGap + 6
         ) {
             ForEach(items) { item in card(item) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+        .fittingColumns($columns)
     }
 }
 
@@ -44,7 +49,7 @@ struct CardShelf<Item: Identifiable, Card: View, Accessory: View>: View {
     @ViewBuilder var card: (Item) -> Card
     @ViewBuilder var accessory: () -> Accessory
 
-    @State private var available: CGFloat = 0
+    @State private var columns = CardColumns.fitting(0)
     @State private var leading: Item.ID?
 
     init(
@@ -57,7 +62,6 @@ struct CardShelf<Item: Identifiable, Card: View, Accessory: View>: View {
         self.accessory = accessory
     }
 
-    private var columns: Int { CardColumns.fitting(available) }
     private var first: Int { leading.flatMap { id in items.firstIndex { $0.id == id } } ?? 0 }
 
     var body: some View {
@@ -86,7 +90,7 @@ struct CardShelf<Item: Identifiable, Card: View, Accessory: View>: View {
             .scrollIndicators(.never)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $leading, anchor: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+            .fittingColumns($columns)
         }
     }
 
@@ -111,7 +115,8 @@ struct ScreenScroll<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            // Lazy, so a resize lays out only the shelves on screen.
+            LazyVStack(alignment: .leading, spacing: 28) {
                 content()
             }
             .padding(Metrics.gutter)

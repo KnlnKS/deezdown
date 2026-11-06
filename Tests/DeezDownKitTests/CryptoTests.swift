@@ -23,9 +23,9 @@ func `a reset cryptor decrypts identically to a fresh cryptor per block`(size: I
     var recovered = [UInt8]()
     for chunk in stride(from: 0, to: ciphertext.count, by: 1337) {
         let upper = min(chunk + 1337, ciphertext.count)
-        recovered += try decryptor.consume(ciphertext[chunk..<upper])
+        try decryptor.consume(ciphertext[chunk..<upper]) { recovered += $0 }
     }
-    recovered += try decryptor.finish()
+    try decryptor.finish { recovered += $0 }
 
     #expect(recovered == plaintext)
 }
@@ -35,15 +35,18 @@ func `a reset cryptor decrypts identically to a fresh cryptor per block`(size: I
 
     var padded = [UInt8](repeating: 0, count: 5) + Array("fLaC".utf8)
     padded += [UInt8](repeating: 0x11, count: StripeCrypto.blockSize - padded.count)
-    let strippedDecryptor = try StripeDecryptor(trackID: "3135556")
-    var stripped = try strippedDecryptor.consume(stripeEncrypt(padded, key: key))
-    stripped += try strippedDecryptor.finish()
+    let stripped = try decrypt(stripeEncrypt(padded, key: key))
     #expect(Array(stripped.prefix(4)) == Array("fLaC".utf8))
 
     var mp4 = [UInt8]([0, 0, 0, 0x20]) + Array("ftyp".utf8)
     mp4 += [UInt8](repeating: 0x22, count: StripeCrypto.blockSize - mp4.count)
-    let keptDecryptor = try StripeDecryptor(trackID: "3135556")
-    var kept = try keptDecryptor.consume(stripeEncrypt(mp4, key: key))
-    kept += try keptDecryptor.finish()
-    #expect(kept == mp4)
+    #expect(try decrypt(stripeEncrypt(mp4, key: key)) == mp4)
+}
+
+private func decrypt(_ ciphertext: [UInt8]) throws -> [UInt8] {
+    let decryptor = try StripeDecryptor(trackID: "3135556")
+    var plain: [UInt8] = []
+    try decryptor.consume(ciphertext) { plain += $0 }
+    try decryptor.finish { plain += $0 }
+    return plain
 }

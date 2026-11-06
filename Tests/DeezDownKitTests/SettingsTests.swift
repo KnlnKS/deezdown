@@ -14,8 +14,8 @@ import Testing
     #expect(settings.maxBitrate == .mp3_128)
     #expect(settings.queueConcurrency == 3)
     #expect(settings.overwriteFile == DownloadSettings().overwriteFile)
-    #expect(settings.tags.lyrics)
-    #expect(settings.tags.title)
+    #expect(settings.tags[.lyrics])
+    #expect(settings.tags[.title])
     #expect(settings.albumTracknameTemplate == "%tracknumber% - %title%")
     #expect(!settings.downloadLocation.isEmpty)
 }

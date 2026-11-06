@@ -1,65 +1,62 @@
 import Foundation
 
 extension DeezerSession {
-    public func trackData(id: String) async throws -> JSONValue {
+    /// The track's record, and the page around it when there is one, which adds its lyrics
+    /// and the other releases of its ISRC.
+    func trackData(id: String) async throws -> (data: JSON, page: JSON) {
         if (Int(id) ?? 0) > 0 {
             let page = try await gateway("deezer.pageTrack", ["SNG_ID": .string(id)])
-            if case .object(var data) = page["DATA"] {
-                if page["LYRICS"] != .null { data["LYRICS"] = page["LYRICS"] }
-                if page["ISRC"] != .null { data["ALBUM_FALLBACK"] = page["ISRC"] }
-                return .object(data)
-            }
+            if page["DATA"].kind == .object { return (page["DATA"], page) }
         }
-        return try await gateway("song.getData", ["SNG_ID": .string(id)])
+        return (try await gateway("song.getData", ["SNG_ID": .string(id)]), .null)
     }
 
-    public func trackList(ids: [String]) async throws -> [JSONValue] {
-        guard !ids.isEmpty else { return [] }
-        let results = try await gateway("song.getListData", ["SNG_IDS": .array(ids.map(JSONValue.string))])
-        return results["data"].arrayValue
+    func trackList(ids: [String]) async throws -> JSON.Elements {
+        guard !ids.isEmpty else { return JSON.null.array }
+        return try await gateway("song.getListData", ["SNG_IDS": .array(ids.map(JSONValue.string))])["data"].array
     }
 
-    public func albumData(id: String) async throws -> JSONValue {
+    func albumData(id: String) async throws -> JSON {
         try await gateway("album.getData", ["ALB_ID": .string(id)])
     }
 
-    public func albumPage(id: String) async throws -> JSONValue {
+    func albumPage(id: String) async throws -> JSON {
         try await gateway("deezer.pageAlbum", ["ALB_ID": .string(id), "lang": "en", "header": true, "tab": 0])
     }
 
-    public func albumTracks(id: String) async throws -> [JSONValue] {
+    func albumTracks(id: String) async throws -> JSON.Elements {
         let results = try await gateway("song.getListByAlbum", ["ALB_ID": .string(id), "nb": -1])
-        return results["data"].arrayValue
+        return results["data"].array
     }
 
-    public func playlistPage(id: String) async throws -> JSONValue {
+    func playlistPage(id: String) async throws -> JSON {
         try await gateway(
             "deezer.pagePlaylist",
             ["playlist_id": .string(id), "lang": "en", "header": true, "tab": 0, "nb": 0, "start": 0]
         )
     }
 
-    public func playlistTracks(id: String) async throws -> [JSONValue] {
+    func playlistTracks(id: String) async throws -> JSON.Elements {
         let results = try await gateway("playlist.getSongs", ["playlist_id": .string(id), "nb": -1, "start": 0])
-        return results["data"].arrayValue
+        return results["data"].array
     }
 
-    public func artistData(id: String) async throws -> JSONValue {
+    func artistData(id: String) async throws -> JSON {
         try await gateway("artist.getData", ["ART_ID": .string(id)])
     }
 
-    public func artistPage(id: String) async throws -> JSONValue {
+    func artistPage(id: String) async throws -> JSON {
         try await gateway("deezer.pageArtist", ["ART_ID": .string(id), "lang": "en", "header": true, "tab": 0])
     }
 
-    public func artistTopTracks(id: String) async throws -> [JSONValue] {
+    func artistTopTracks(id: String) async throws -> JSON.Elements {
         let results = try await gateway("artist.getTopTrack", ["ART_ID": .string(id), "nb": 100])
-        return results["data"].arrayValue
+        return results["data"].array
     }
 
-    public func artistDiscography(id: String) async throws -> [JSONValue] {
+    func artistDiscography(id: String) async throws -> [JSON] {
         let pageSize = 100
-        var albums: [JSONValue] = []
+        var albums: [JSON] = []
         var seen = Set<String>()
         var start = 0
         while true {
@@ -70,7 +67,7 @@ extension DeezerSession {
                     "nb_songs": 0, "start": .int(start),
                 ]
             )
-            let page = results["data"].arrayValue
+            let page = results["data"].array
             for album in page where seen.insert(album["ALB_ID"].stringValue ?? "").inserted {
                 albums.append(album)
             }
@@ -80,12 +77,12 @@ extension DeezerSession {
         return albums
     }
 
-    public func lyrics(trackID: String) async throws -> JSONValue {
+    func lyrics(trackID: String) async throws -> JSON {
         try await gateway("song.getLyrics", ["SNG_ID": .string(trackID)])
     }
 
-    public func search(query: String, kind: SearchKind, start: Int = 0, limit: Int) async throws -> (
-        items: [JSONValue], total: Int
+    func search(query: String, kind: SearchKind, start: Int = 0, limit: Int) async throws -> (
+        items: JSON.Elements, total: Int
     ) {
         let results = try await gateway(
             "search.music",
@@ -94,10 +91,10 @@ extension DeezerSession {
                 "start": .int(start), "nb": .int(limit),
             ]
         )
-        return (results["data"].arrayValue, results["total"].intValue ?? 0)
+        return (results["data"].array, results["total"].intValue ?? 0)
     }
 
-    public func searchAll(query: String, limit: Int) async throws -> JSONValue {
+    func searchAll(query: String, limit: Int) async throws -> JSON {
         try await gateway(
             "deezer.pageSearch",
             [
@@ -107,22 +104,22 @@ extension DeezerSession {
         )
     }
 
-    public func profileTab(userID: String, tab: ProfileTab) async throws -> [JSONValue] {
+    func profileTab(userID: String, tab: ProfileTab) async throws -> JSON.Elements {
         let results = try await gateway(
             "deezer.pageProfile", ["USER_ID": .string(userID), "tab": .string(tab.rawValue), "nb": 200]
         )
-        return results["TAB"][tab.rawValue]["data"].arrayValue
+        return results["TAB"][tab.rawValue]["data"].array
     }
 
     /// The listening history behind Deezer's own "recently played" row.
-    public func songsHistory() async throws -> [JSONValue] {
+    func songsHistory() async throws -> JSON.Elements {
         let results = try await gateway("user.getSongsHistory", ["nb": 100, "start": 0])
-        return results["data"].arrayValue
+        return results["data"].array
     }
 
-    public func chartCountries() async throws -> [JSONValue] {
+    func chartCountries() async throws -> [JSON] {
         let results = try await publicAPI("user/637006841/playlists", query: ["limit": "-1"])
-        return results["data"].arrayValue.filter { ($0["title"].stringValue ?? "").hasPrefix("Top ") }
+        return results["data"].array.filter { ($0["title"].stringValue ?? "").hasPrefix("Top ") }
     }
 }
 
@@ -146,7 +143,7 @@ public enum ProfileTab: String, Sendable {
 extension DeezerSession {
     /// Genres, UPC and record type only exist on the public API; one call covers a whole album,
     /// and none when the caller already has the album's public entry.
-    public func enrichedAlbum(id: String, publicData known: JSONValue? = nil) async throws -> Album {
+    func enrichedAlbum(id: String, publicData known: JSON? = nil) async throws -> Album {
         async let publicTask = known == nil ? publicAPI("album/\(id)") : .null
         let gateway = try await albumData(id: id)
         let fetched = try? await publicTask
@@ -154,20 +151,20 @@ extension DeezerSession {
     }
 
     /// BPM is per-track on the public API only, exactly as deemix fetches it.
-    public func publicTrackBPM(id: String) async -> Double? {
+    func publicTrackBPM(id: String) async -> Double? {
         guard let results = try? await publicAPI("track/\(id)") else { return nil }
         let bpm = results["bpm"].doubleValue ?? 0
         return bpm > 0 ? bpm : nil
     }
 
-    public func publicAlbum(upc: String) async throws -> JSONValue {
-        if let direct = try? await publicAPI("album/upc:\(upc)"), direct["id"] != .null { return direct }
+    func publicAlbum(upc: String) async throws -> JSON {
+        if let direct = try? await publicAPI("album/upc:\(upc)"), !direct["id"].isNull { return direct }
         let stripped = String(upc.drop { $0 == "0" })
         return try await publicAPI("album/upc:\(stripped)")
     }
 
     /// deemix's search fallback: progressively loosen the query until Deezer matches something.
-    public func trackID(artist: String, title: String, album: String) async -> String? {
+    func trackID(artist: String, title: String, album: String) async -> String? {
         var attempts: [String] = []
         if !album.isEmpty {
             attempts.append("artist:\"\(artist)\" track:\"\(title)\" album:\"\(album)\"")
@@ -188,5 +185,13 @@ extension DeezerSession {
             return id
         }
         return nil
+    }
+}
+
+extension JSON {
+    /// A gateway record is explicit when the status under its content key says so, or, lacking
+    /// one, when its fallback flag does.
+    func isExplicit(_ content: String, else fallback: String? = nil) -> Bool {
+        (self[content]["EXPLICIT_LYRICS_STATUS"].intValue ?? fallback.flatMap { self[$0].intValue }) == 1
     }
 }

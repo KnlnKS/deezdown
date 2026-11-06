@@ -17,17 +17,16 @@ import Testing
 
         let destination = source.deletingLastPathComponent().appending(path: "out.flac")
         let media = ResolvedMedia(
-            track: Track(gateway: .object(["SNG_ID": .string(trackID)])), format: .flac, urls: [source]
+            track: Track(gateway: try JSON(parsing: #"{"SNG_ID": "\#(trackID)"}"#)), format: .flac, urls: [source]
         )
 
-        let progress = Mutex<[Int64]>([])
-        let written = try await MediaDownloader().download(media, to: destination) { done, _ in
-            progress.withLock { $0.append(done) }
+        let progress = Mutex<[Double]>([])
+        _ = try await MediaDownloader().download(media, to: destination, layout: { .none }) { fraction in
+            progress.withLock { $0.append(fraction) }
         }
 
-        #expect(written == Int64(size))
         #expect(try Data(contentsOf: destination) == Data(expected))
-        #expect(progress.withLock { $0.last } == Int64(size))
+        #expect(progress.withLock { $0.last } == 1)
         #expect(!FileManager.default.fileExists(atPath: source.appendingPathExtension("part").path))
     }
 
@@ -35,13 +34,13 @@ import Testing
         let sandbox = try Sandbox()
         let destination = sandbox.root.appending(path: "out.flac")
         let media = ResolvedMedia(
-            track: Track(gateway: .object(["SNG_ID": "3135556"])),
+            track: Track(gateway: try JSON(parsing: #"{"SNG_ID": "3135556"}"#)),
             format: .flac,
             urls: [sandbox.root.appending(path: "media/absent.bin")]
         )
 
         await #expect(throws: DownloadFailure.self) {
-            try await MediaDownloader().download(media, to: destination)
+            _ = try await MediaDownloader().download(media, to: destination, layout: { .none })
         }
         #expect(!FileManager.default.fileExists(atPath: destination.path))
     }

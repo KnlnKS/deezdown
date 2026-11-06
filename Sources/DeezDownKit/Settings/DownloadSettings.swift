@@ -73,40 +73,48 @@ public enum ArtistSeparator: String, Sendable, Codable, CaseIterable {
     }
 }
 
-public struct TagSettings: Sendable, Codable, Equatable {
-    public var title = true
-    public var artist = true
-    public var artists = true
-    public var album = true
-    public var cover = true
-    public var trackNumber = true
-    public var trackTotal = false
-    public var discNumber = true
-    public var discTotal = false
-    public var albumArtist = true
-    public var genre = true
-    public var year = true
-    public var date = true
-    public var explicit = false
-    public var isrc = true
-    public var length = true
-    public var barcode = true
-    public var bpm = true
-    public var replayGain = false
-    public var label = true
-    public var lyrics = false
-    public var syncedLyrics = false
-    public var copyright = false
-    public var composer = false
-    public var involvedPeople = false
-    public var source = false
-    public var rating = false
-    public var savePlaylistAsCompilation = false
-    public var useNullSeparator = false
-    public var saveID3v1 = true
+/// Which tags are written, one bit each in a single word.
+public struct TagSettings: Sendable, Equatable {
+    public enum Field: Int, CaseIterable, CodingKey, Sendable {
+        case title, artist, artists, album, cover, trackNumber, trackTotal, discNumber, discTotal, albumArtist
+        case genre, year, date, explicit, isrc, length, barcode, bpm, replayGain, label, lyrics, syncedLyrics
+        case copyright, composer, involvedPeople, source, rating, savePlaylistAsCompilation, useNullSeparator
+        case saveID3v1, singleAlbumArtist, coverDescriptionUTF8
+    }
+
+    private var bits: UInt64 = [
+        Field.title, .artist, .artists, .album, .cover, .trackNumber, .discNumber, .albumArtist, .genre, .year, .date,
+        .isrc, .length, .barcode, .bpm, .label, .saveID3v1,
+    ].reduce(0) { $0 | 1 << $1.rawValue }
     public var multiArtistSeparator = ArtistSeparator.standard
-    public var singleAlbumArtist = false
-    public var coverDescriptionUTF8 = false
+
+    public init() {}
+
+    public subscript(field: Field) -> Bool {
+        get { bits & 1 << field.rawValue != 0 }
+        set { bits = newValue ? bits | 1 << field.rawValue : bits & ~(1 << field.rawValue) }
+    }
+}
+
+/// Stored as one flag a key, as deemix does.
+extension TagSettings: Codable {
+    private enum Key: CodingKey { case multiArtistSeparator }
+
+    public init(from decoder: any Decoder) throws {
+        let flags = try decoder.container(keyedBy: Field.self)
+        for field in Field.allCases {
+            if let isOn = try flags.decodeIfPresent(Bool.self, forKey: field) { self[field] = isOn }
+        }
+        let other = try decoder.container(keyedBy: Key.self)
+        multiArtistSeparator = try other.decodeIfPresent(ArtistSeparator.self, forKey: .multiArtistSeparator) ?? .standard
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var flags = encoder.container(keyedBy: Field.self)
+        for field in Field.allCases { try flags.encode(self[field], forKey: field) }
+        var other = encoder.container(keyedBy: Key.self)
+        try other.encode(multiArtistSeparator, forKey: .multiArtistSeparator)
+    }
 }
 
 public struct DownloadSettings: Sendable, Codable, Equatable {
@@ -201,7 +209,7 @@ public struct DownloadSettings: Sendable, Codable, Equatable {
             self[keyPath: template] = defaults[keyPath: template]
         }
         // An empty replacer deletes illegal characters; one that is itself illegal would make folders.
-        illegalCharacterReplacer.removeAll { NameSanitizer.illegal.contains($0) }
+        illegalCharacterReplacer.removeAll(where: NameSanitizer.isIllegal)
         queueConcurrency = max(1, min(queueConcurrency, 16))
         paddingSize = max(0, min(paddingSize, 8))
         jpegImageQuality = max(1, min(jpegImageQuality, 100))

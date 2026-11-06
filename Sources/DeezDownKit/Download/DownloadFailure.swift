@@ -14,7 +14,6 @@ struct DownloadFailure: LocalizedError, Sendable, Equatable {
         case noReleases(ArtistTab)
         case emptyStream
         case network(String)
-        case tagging(String)
     }
 
     var reason: Reason
@@ -53,7 +52,6 @@ struct DownloadFailure: LocalizedError, Sendable, Equatable {
             case .noReleases(let tab): "Nothing to download under \(tab.title)"
             case .emptyStream: "Deezer returned an empty stream"
             case .network(let detail): detail
-            case .tagging(let detail): "Could not write tags: \(detail)"
             }
         return exhaustedAlternatives ? "\(base), and no alternative was found" : base
     }

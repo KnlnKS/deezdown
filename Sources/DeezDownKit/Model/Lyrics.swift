@@ -1,17 +1,17 @@
 import Foundation
 
-public struct Lyrics: Sendable, Equatable {
-    public struct Line: Sendable, Equatable {
-        public var timestamp: String
-        public var milliseconds: Int
-        public var text: String
+struct Lyrics: Sendable {
+    struct Line: Sendable {
+        var timestamp: String
+        var milliseconds: Int
+        var text: String
     }
 
-    public var unsynced: String?
-    public var lines: [Line]
+    var unsynced: String?
+    var lines: [Line]
 
     /// Every entry, in order; blank lines borrow the timestamp of the next timed line.
-    public var lrc: String {
+    var lrc: String {
         guard !lines.isEmpty else { return "" }
         var stamps = [String](repeating: "", count: lines.count)
         var carried = ""
@@ -22,14 +22,9 @@ public struct Lyrics: Sendable, Equatable {
         return zip(stamps, lines).map { "\($0)\($1.text)\r\n" }.joined()
     }
 
-    /// SYLT wants timed content only.
-    public var id3Sync: [(text: String, milliseconds: Int)] {
-        lines.filter { !$0.text.isEmpty }.map { ($0.text, $0.milliseconds) }
-    }
-
-    init(results: JSONValue) {
+    init(results: JSON) {
         unsynced = results["LYRICS_TEXT"].stringValue
-        lines = results["LYRICS_SYNC_JSON"].arrayValue.map { entry in
+        lines = results["LYRICS_SYNC_JSON"].array.map { entry in
             Line(
                 timestamp: entry["lrc_timestamp"].stringValue ?? "",
                 milliseconds: entry["milliseconds"].intValue ?? 0,

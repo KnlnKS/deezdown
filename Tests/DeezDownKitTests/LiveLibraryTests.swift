@@ -33,8 +33,8 @@ struct LiveLibrary {
         let detail = try await library().artist(id: "27")
         #expect(detail.summary.name == "Daft Punk")
         #expect(!detail.topTracks.isEmpty)
-        #expect(detail.albums[.all]?.isEmpty == false)
-        #expect(detail.albums[.album]?.isEmpty == false)
+        #expect(!detail.albums[.all].isEmpty)
+        #expect(!detail.albums[.album].isEmpty)
         #expect(!detail.biography.contains("<"))
     }
 

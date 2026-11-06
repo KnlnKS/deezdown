@@ -1,18 +1,18 @@
 import Foundation
 
-public struct Playlist: Sendable, Equatable {
-    public var id: String
-    public var title: String
-    public var picture = Artwork(md5: "", kind: .playlist)
-    public var owner = ""
-    public var ownerID = "0"
-    public var trackCount = 0
-    public var date: CustomDate?
-    public var explicit = false
+struct Playlist: Sendable {
+    var id: String
+    var title: String
+    var picture = Artwork(md5: "", kind: .playlist)
+    var owner = ""
+    var ownerID = "0"
+    var trackCount = 0
+    var date: CustomDate?
+    var explicit = false
 }
 
 extension Playlist {
-    init(gateway: JSONValue) {
+    init(gateway: JSON) {
         id = gateway["PLAYLIST_ID"].stringValue ?? "0"
         title = gateway["TITLE"].stringValue ?? ""
         picture = Artwork(playlist: gateway)

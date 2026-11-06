@@ -28,25 +28,20 @@ enum ID3v1Writer {
         "Neue Deutsche Welle", "Podcast", "Indie Rock", "G-Funk", "Dubstep", "Garage Rock", "Psybient",
     ]
 
-    /// ID3v1 predates Unicode; anything above Latin-1 becomes a question mark.
-    private static func latin(_ text: String, _ length: Int) -> [UInt8] {
-        var bytes = text.unicodeScalars.map { $0.value < 256 ? UInt8($0.value) : UInt8(ascii: "?") }
-        bytes = Array(bytes.prefix(length))
-        return bytes + [UInt8](repeating: 0, count: length - bytes.count)
-    }
-
+    /// The 128 bytes at the end of the file. ID3v1 predates Unicode, so anything above Latin-1
+    /// becomes a question mark.
     static func tag(title: String, artist: String, album: String, year: String, trackNumber: Int, genre: String?)
-        -> Data
+        -> [UInt8]
     {
-        var bytes = Array("TAG".utf8)
-        bytes += latin(title, 30)
-        bytes += latin(artist, 30)
-        bytes += latin(album, 30)
-        bytes += latin(year, 4)
-        bytes += [UInt8](repeating: 0, count: 30)
+        var bytes = [UInt8](repeating: 0, count: 128)
+        for (text, offset, length) in [("TAG", 0, 3), (title, 3, 30), (artist, 33, 30), (album, 63, 30), (year, 93, 4)] {
+            for (index, scalar) in text.unicodeScalars.prefix(length).enumerated() {
+                bytes[offset + index] = scalar.value < 256 ? UInt8(scalar.value) : UInt8(ascii: "?")
+            }
+        }
         if trackNumber > 0, trackNumber < 256 { bytes[126] = UInt8(trackNumber) }
         let index = genre.flatMap { name in genres.firstIndex { $0.caseInsensitiveCompare(name) == .orderedSame } }
-        bytes.append(index.map(UInt8.init) ?? 255)
-        return Data(bytes)
+        bytes[127] = index.map(UInt8.init) ?? 255
+        return bytes
     }
 }

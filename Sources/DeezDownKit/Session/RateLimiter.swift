@@ -1,24 +1,27 @@
 import Foundation
 
+/// At most `limit` grants in any `window`: the grant `limit` places back, kept in a ring, has
+/// to have left the window before another is made.
 actor RateLimiter {
-    private let limit: Int
     private let window: Duration
-    private var recent: [ContinuousClock.Instant] = []
+    private var grants: [ContinuousClock.Instant]
+    private var oldest = 0
 
     init(limit: Int, window: Duration) {
-        self.limit = limit
         self.window = window
+        grants = Array(repeating: .now - window, count: limit)
     }
 
     func acquire() async throws {
         while true {
             let now = ContinuousClock.now
-            recent.removeAll { now - $0 >= window }
-            if recent.count < limit {
-                recent.append(now)
+            let age = now - grants[oldest]
+            if age >= window {
+                grants[oldest] = now
+                oldest = (oldest + 1) % grants.count
                 return
             }
-            try await Task.sleep(for: window - (now - recent[0]))
+            try await Task.sleep(for: window - age)
         }
     }
 }

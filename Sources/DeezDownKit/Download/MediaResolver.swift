@@ -58,14 +58,11 @@ struct MediaResolver: Sendable {
 
     /// Walks the ladder for every track at once; local uploads only ever have their own MP3.
     private func streams(for tracks: [Track], format preferred: TrackFormat) async throws
-        -> ([ResolvedMedia?], [Int: DownloadFailure.Reason])
+        -> ([ResolvedMedia?], [DownloadFailure.Reason?])
     {
         guard let user = await session.user else { throw DeezerError.notLoggedIn }
         var outcomes = [ResolvedMedia?](repeating: nil, count: tracks.count)
-        var lastReason: [Int: DownloadFailure.Reason] = [:]
-        for (index, track) in tracks.enumerated() where !track.isEncoded && !track.isLocal {
-            lastReason[index] = .notEncoded
-        }
+        var lastReason = tracks.map { !$0.isEncoded && !$0.isLocal ? DownloadFailure.Reason.notEncoded : nil }
 
         for format in [.local] + ladder(for: preferred) {
             let unresolved = tracks.indices.filter {
@@ -77,8 +74,8 @@ struct MediaResolver: Sendable {
                 continue
             }
 
-            let candidates = unresolved.filter { tracks[$0].filesize(for: format) > 0 }
-            for index in unresolved where tracks[index].filesize(for: format) == 0 {
+            let candidates = unresolved.filter { tracks[$0].offers(format) }
+            for index in unresolved where !tracks[index].offers(format) {
                 lastReason[index] = lastReason[index] ?? .wrongBitrate
             }
             let answers = try await candidates.batches(of: Self.batchLimit) { [session] batch in
@@ -107,9 +104,9 @@ struct MediaResolver: Sendable {
         format preferred: TrackFormat
     ) async throws {
         var standIns = standIns
-        var tried: [Int: Set<String>] = [:]
+        var tried = originals.map { [$0.id] }
         while !standIns.isEmpty {
-            for (index, standIn) in standIns { tried[index, default: [originals[index].id]].insert(standIn.id) }
+            for (index, standIn) in standIns { tried[index].append(standIn.id) }
             let (resolved, _) = try await streams(for: standIns.map(\.1), format: preferred)
             var failed: [(Int, Track)] = []
             for ((index, standIn), found) in zip(standIns, resolved) {
@@ -122,7 +119,7 @@ struct MediaResolver: Sendable {
             }
             // A chain that leads back to a track already tried ends there.
             standIns = zip(failed, await fallbackReplacements(failed.map(\.1))).compactMap { failure, next in
-                guard let next, tried[failure.0]?.contains(next.id) == false else { return nil }
+                guard let next, !tried[failure.0].contains(next.id) else { return nil }
                 return (failure.0, next)
             }
         }
@@ -131,7 +128,7 @@ struct MediaResolver: Sendable {
     /// Deezer publishes replacement IDs for dead tracks.
     private func fallbackReplacements(_ tracks: [Track]) async -> [Track?] {
         let answers = try? await tracks.compactMap(\.fallbackID).batches(of: Self.batchLimit) { [session] batch in
-            (try? await session.trackList(ids: batch)) ?? []
+            (try? await session.trackList(ids: batch)) ?? JSON.null.array
         }
         let found = Dictionary((answers ?? []).flatMap(\.1).map { Track(gateway: $0) }.map { ($0.id, $0) }) { $1 }
         return tracks.map { $0.fallbackID.flatMap { found[$0] } }
@@ -145,18 +142,18 @@ struct MediaResolver: Sendable {
             guard !track.isrc.isEmpty else { return [] }
             var albumIDs = track.alternativeAlbumIDs
             if albumIDs.isEmpty, let refreshed = try? await session.trackData(id: track.id) {
-                albumIDs = Track(gateway: refreshed).alternativeAlbumIDs
+                albumIDs = Track(gateway: refreshed.data, page: refreshed.page).alternativeAlbumIDs
             }
             return albumIDs.filter { $0 != track.album.id }
         }
-        var tracklists: [String: [JSONValue]] = [:]
+        var tracklists: [String: JSON.Elements] = [:]
         var found = [Track?](repeating: nil, count: tracks.count)
         while true {
             let waiting = tracks.indices.filter { !releases[$0].isEmpty }
             guard !waiting.isEmpty else { break }
             let next = waiting.map { releases[$0].removeFirst() }
             let unread = Array(Set(next).subtracting(tracklists.keys))
-            let read = await unread.concurrentMap { [session] in (try? await session.albumTracks(id: $0)) ?? [] }
+            let read = await unread.concurrentMap { [session] in (try? await session.albumTracks(id: $0)) ?? JSON.null.array }
             tracklists.merge(zip(unread, read)) { $1 }
             for (index, albumID) in zip(waiting, next) {
                 guard let match = tracklists[albumID]?.first(where: { $0["ISRC"].stringValue == tracks[index].isrc }),
@@ -178,7 +175,7 @@ struct MediaResolver: Sendable {
                 foundID != track.id,
                 let entry = try? await session.trackData(id: foundID)
             else { return nil }
-            var candidate = Track(gateway: entry)
+            var candidate = Track(gateway: entry.data, page: entry.page)
             candidate.searched = true
             return candidate
         }
@@ -215,8 +212,8 @@ extension Track {
         track.duration = source.duration
         track.trackToken = source.trackToken
         track.trackTokenExpires = source.trackTokenExpires
-        track.md5Origin = source.md5Origin
-        track.filesizes = source.filesizes
+        track.isEncoded = source.isEncoded
+        track.formats = source.formats
         track.fallbackID = source.fallbackID
         track.searched = source.searched
         return track

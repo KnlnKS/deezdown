@@ -62,7 +62,6 @@ public actor DeezerSession {
     /// Nil when Deezer doesn't recognise the session's cookie.
     private func loadUser() async throws -> DeezerUser? {
         let results = try await gateway("deezer.getUserData")
-        guard !results.objectValue.isEmpty else { return nil }
         let loaded = DeezerUser(results: results)
         guard loaded.id != "0", !loaded.id.isEmpty else { return nil }
         user = loaded
@@ -83,7 +82,7 @@ public actor DeezerSession {
 
     // MARK: - Gateway
 
-    public func gateway(_ method: String, _ arguments: [String: JSONValue] = [:]) async throws -> JSONValue {
+    func gateway(_ method: String, _ arguments: [String: JSONValue] = [:]) async throws -> JSON {
         var arguments = arguments
         var attempt = 0
 
@@ -104,7 +103,7 @@ public actor DeezerSession {
             if let language = user?.language { request.setValue(language, forHTTPHeaderField: "Accept-Language") }
             request.httpBody = try encoder.encode(JSONValue.object(arguments))
 
-            let body: JSONValue
+            let body: JSON
             do {
                 body = try await send(request)
             } catch {
@@ -119,21 +118,21 @@ public actor DeezerSession {
 
             let failure = body["error"]
             if !failure.isEmpty {
-                let text = failure.objectValue.values.compactMap(\.stringValue).joined(separator: " ")
+                let text = failure.members.compactMap(\.value.stringValue).joined(separator: " ")
                 let retriable =
                     text.localizedCaseInsensitiveContains("invalid api token")
                     || text.localizedCaseInsensitiveContains("Invalid CSRF token")
-                    || failure["NEED_API_AUTH_REQUIRED"] != .null
+                    || !failure["NEED_API_AUTH_REQUIRED"].isNull
                 if retriable, attempt < 3 {
                     apiToken = nil
                     continue
                 }
-                throw DeezerError.gateway(text.isEmpty ? "\(failure)" : text)
+                throw DeezerError.gateway(text.isEmpty ? "\(JSONValue(failure))" : text)
             }
 
-            let fallback = body["payload"]["FALLBACK"].objectValue
+            let fallback = body["payload"]["FALLBACK"]
             if !fallback.isEmpty, attempt < 3 {
-                arguments.merge(fallback) { _, new in new }
+                arguments.merge(JSONValue(fallback).objectValue) { _, new in new }
                 continue
             }
 
@@ -150,7 +149,7 @@ public actor DeezerSession {
 
     // MARK: - Public API
 
-    public func publicAPI(_ path: String, query: [String: String] = [:]) async throws -> JSONValue {
+    func publicAPI(_ path: String, query: [String: String] = [:]) async throws -> JSON {
         var attempt = 0
         while true {
             attempt += 1
@@ -164,7 +163,7 @@ public actor DeezerSession {
                 components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
             }
 
-            let body: JSONValue
+            let body: JSON
             do {
                 body = try await send(URLRequest(url: components.url!))
             } catch {
@@ -188,7 +187,7 @@ public actor DeezerSession {
 
     // MARK: - Media
 
-    public func trackURLs(trackTokens: [String], format: TrackFormat) async throws -> [MediaResult] {
+    func trackURLs(trackTokens: [String], format: TrackFormat) async throws -> [MediaResult] {
         let license = try await licenseToken()
         var request = URLRequest(url: Self.mediaURL)
         request.httpMethod = "POST"
@@ -207,8 +206,8 @@ public actor DeezerSession {
         )
 
         let body = try await send(request)
-        return body["data"].arrayValue.map { entry in
-            let sources = entry["media"][0]["sources"].arrayValue
+        return body["data"].array.map { entry in
+            let sources = entry["media"][0]["sources"].array
                 .compactMap { URL(string: $0["url"].stringValue ?? "") }
             if let primary = sources.first {
                 return .success(primary: primary, mirrors: Array(sources.dropFirst()))
@@ -222,12 +221,12 @@ public actor DeezerSession {
 
     /// Parsed off the actor, so responses arriving together don't queue behind each other.
     @concurrent
-    private nonisolated func send(_ request: URLRequest) async throws -> JSONValue {
+    private nonisolated func send(_ request: URLRequest) async throws -> JSON {
         let (data, response) = try await urlSession.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw DeezerError.http(http.statusCode)
         }
-        return try JSONValue(parsing: data)
+        return try JSON(parsing: data)
     }
 
     private func isTransient(_ error: any Error) -> Bool {
@@ -246,9 +245,11 @@ public enum MediaResult: Sendable, Equatable {
 }
 
 extension URLSessionConfiguration {
-    /// Ephemeral, and presenting as the browser Deezer expects.
+    /// Ephemeral, keeping no responses, and presenting as the browser Deezer expects.
     static func deezer(connectionsPerHost: Int, timeout: TimeInterval) -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpAdditionalHeaders = ["User-Agent": DeezerSession.userAgent]
         configuration.httpMaximumConnectionsPerHost = connectionsPerHost
         configuration.timeoutIntervalForRequest = timeout

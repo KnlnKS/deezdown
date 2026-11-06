@@ -33,7 +33,8 @@ struct ArtistScreen: View {
                 UnderlineTabs(selection: $tab, options: availableTabs(detail))
                     .padding(.top, 4)
 
-                if let albums = detail.albums[tab] ?? detail.albums[.all], !albums.isEmpty {
+                let albums = detail.albums[tab].isEmpty ? detail.albums[.all] : detail.albums[tab]
+                if !albums.isEmpty {
                     CardGrid(items: albums) { album in
                         MediaCard(album, subtitle: subtitle(for: album))
                     }
@@ -57,7 +58,7 @@ struct ArtistScreen: View {
 
     private func availableTabs(_ detail: ArtistDetail) -> [(value: ArtistTab, title: String)] {
         ArtistTab.allCases
-            .filter { detail.albums[$0]?.isEmpty == false }
+            .filter { !detail.albums[$0].isEmpty }
             .map { ($0, $0.title) }
     }
 
@@ -66,7 +67,7 @@ struct ArtistScreen: View {
             picture: detail.summary.picture, kind: "Artist", title: detail.summary.name,
             link: .artist(id, tab: tab), download: "Download \(tab.title)"
         ) {
-            Text("\(detail.summary.fans.formatted()) fans • \(detail.albums[.all]?.count ?? 0) releases")
+            Text("\(detail.summary.fans.formatted()) fans • \(detail.albums[.all].count) releases")
         }
     }
 }

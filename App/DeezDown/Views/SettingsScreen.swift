@@ -193,13 +193,13 @@ private struct ArtworkSettings: View {
     var body: some View {
         SettingsForm {
             Section("Embedded") {
-                Toggle("Embed cover art in tags", isOn: $settings.tags.cover)
+                Toggle("Embed cover art in tags", isOn: $settings.tags[.cover])
                 Stepper(
                     "Size: \(settings.embeddedArtworkSize) px", value: $settings.embeddedArtworkSize,
                     in: 100...Artwork.maximumSize, step: 100
                 )
                 Toggle("Embed as PNG", isOn: $settings.embeddedArtworkPNG)
-                Toggle("UTF-8 cover description (iTunes fix)", isOn: $settings.tags.coverDescriptionUTF8)
+                Toggle("UTF-8 cover description (iTunes fix)", isOn: $settings.tags[.coverDescriptionUTF8])
             }
 
             Section("Saved alongside the music") {
@@ -242,36 +242,23 @@ private struct ArtworkSettings: View {
 private struct TagsSettings: View {
     @Binding var settings: DownloadSettings
 
+    private static let toggles: [(field: TagSettings.Field, title: String)] = [
+        (.title, "Title"), (.artist, "Artist"), (.album, "Album"), (.albumArtist, "Album artist"),
+        (.trackNumber, "Track number"), (.trackTotal, "Track total"), (.discNumber, "Disc number"),
+        (.discTotal, "Disc total"), (.genre, "Genre"), (.year, "Year"), (.date, "Date"), (.length, "Length"),
+        (.isrc, "ISRC"), (.barcode, "Barcode"), (.bpm, "BPM"), (.label, "Label"), (.explicit, "Explicit"),
+        (.replayGain, "Replay gain"), (.lyrics, "Lyrics"), (.syncedLyrics, "Synced lyrics"), (.composer, "Composer"),
+        (.involvedPeople, "Involved people"), (.copyright, "Copyright"), (.source, "Source"), (.rating, "Rating"),
+        (.saveID3v1, "ID3v1 tag"),
+    ]
+
     var body: some View {
         SettingsForm {
             Section("Write these tags") {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
-                    Toggle("Title", isOn: $settings.tags.title)
-                    Toggle("Artist", isOn: $settings.tags.artist)
-                    Toggle("Album", isOn: $settings.tags.album)
-                    Toggle("Album artist", isOn: $settings.tags.albumArtist)
-                    Toggle("Track number", isOn: $settings.tags.trackNumber)
-                    Toggle("Track total", isOn: $settings.tags.trackTotal)
-                    Toggle("Disc number", isOn: $settings.tags.discNumber)
-                    Toggle("Disc total", isOn: $settings.tags.discTotal)
-                    Toggle("Genre", isOn: $settings.tags.genre)
-                    Toggle("Year", isOn: $settings.tags.year)
-                    Toggle("Date", isOn: $settings.tags.date)
-                    Toggle("Length", isOn: $settings.tags.length)
-                    Toggle("ISRC", isOn: $settings.tags.isrc)
-                    Toggle("Barcode", isOn: $settings.tags.barcode)
-                    Toggle("BPM", isOn: $settings.tags.bpm)
-                    Toggle("Label", isOn: $settings.tags.label)
-                    Toggle("Explicit", isOn: $settings.tags.explicit)
-                    Toggle("Replay gain", isOn: $settings.tags.replayGain)
-                    Toggle("Lyrics", isOn: $settings.tags.lyrics)
-                    Toggle("Synced lyrics", isOn: $settings.tags.syncedLyrics)
-                    Toggle("Composer", isOn: $settings.tags.composer)
-                    Toggle("Involved people", isOn: $settings.tags.involvedPeople)
-                    Toggle("Copyright", isOn: $settings.tags.copyright)
-                    Toggle("Source", isOn: $settings.tags.source)
-                    Toggle("Rating", isOn: $settings.tags.rating)
-                    Toggle("ID3v1 tag", isOn: $settings.tags.saveID3v1)
+                    ForEach(Self.toggles, id: \.field) { toggle in
+                        Toggle(toggle.title, isOn: $settings.tags[toggle.field])
+                    }
                 }
             }
 
@@ -279,11 +266,11 @@ private struct TagsSettings: View {
                 Picker("Multiple artists", selection: $settings.tags.multiArtistSeparator) {
                     ForEach(ArtistSeparator.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Toggle("Write the ARTISTS tag as well", isOn: $settings.tags.artists)
+                Toggle("Write the ARTISTS tag as well", isOn: $settings.tags[.artists])
                     .disabled(settings.tags.multiArtistSeparator == .standard)
-                Toggle("Separate MP3 multi-value tags with nulls", isOn: $settings.tags.useNullSeparator)
-                Toggle("Single album artist only", isOn: $settings.tags.singleAlbumArtist)
-                Toggle("Tag playlists as compilations", isOn: $settings.tags.savePlaylistAsCompilation)
+                Toggle("Separate MP3 multi-value tags with nulls", isOn: $settings.tags[.useNullSeparator])
+                Toggle("Single album artist only", isOn: $settings.tags[.singleAlbumArtist])
+                Toggle("Tag playlists as compilations", isOn: $settings.tags[.savePlaylistAsCompilation])
             }
         }
     }

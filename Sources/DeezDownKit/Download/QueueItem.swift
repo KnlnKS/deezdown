@@ -32,9 +32,9 @@ public struct QueueItem: Sendable, Codable, Equatable, Identifiable {
     public var progress = 0.0
     public var issues: [TrackIssue] = []
     public var destination: URL?
-    public var rootArtist: ArtistRef?
+    var rootArtist: ArtistRef?
 
-    public init(
+    init(
         link: DeezerLink, title: String, subtitle: String, cover: Artwork, format: TrackFormat,
         totalTracks: Int = 0, rootArtist: ArtistRef? = nil
     ) {
@@ -49,7 +49,7 @@ public struct QueueItem: Sendable, Codable, Equatable, Identifiable {
     }
 
     /// Bitrate is part of the identity, so the same album at two qualities is two queue entries.
-    public static func identifier(for link: DeezerLink, format: TrackFormat) -> String {
+    static func identifier(for link: DeezerLink, format: TrackFormat) -> String {
         "\(link.kind)_\(link.identifier)_\(format.rawValue)"
     }
 

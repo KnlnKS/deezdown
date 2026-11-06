@@ -1,13 +1,13 @@
 import Foundation
 
-public struct CustomDate: Sendable, Equatable, Hashable {
-    public var day: String
-    public var month: String
-    public var year: String
+struct CustomDate: Sendable {
+    var day: String
+    var month: String
+    var year: String
 }
 
 extension CustomDate {
-    public init?(deezerString: String?) {
+    init?(deezerString: String?) {
         guard let deezerString, deezerString.count >= 4, !deezerString.hasPrefix("0000") else { return nil }
         let characters = Array(deezerString)
         year = String(characters[0..<4])
@@ -18,7 +18,7 @@ extension CustomDate {
 
     /// Today in the user's own calendar. Deliberately not a `DateFormatter`: building one
     /// costs more than every other part of preparing a download put together.
-    public static var today: CustomDate {
+    static var today: CustomDate {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         return CustomDate(
             day: String(format: "%02d", parts.day ?? 0),
@@ -28,7 +28,7 @@ extension CustomDate {
     }
 
     /// As in deemix, each run of D, M or Y stands for the day, month or year.
-    public func formatted(_ template: String) -> String {
+    func formatted(_ template: String) -> String {
         var output = ""
         var previous: Character?
         for character in template {

@@ -9,20 +9,17 @@ private func sampleTrack(explicit: Bool = false, discs: Int = 1) -> Track {
         genres: ["Electro"], label: "Daft Life Ltd.", barcode: "724384960650",
         date: CustomDate(deezerString: "2001-03-12"), trackTotal: 14, discTotal: discs
     )
-    return Track(
-        gateway: .object([
-            "SNG_ID": "3135556", "SNG_TITLE": "Harder, Better, Faster, Stronger",
-            "DURATION": "226", "TRACK_NUMBER": "4", "DISK_NUMBER": "1", "ISRC": "GBDUW0000059",
-            "MD5_ORIGIN": "000790eceb6cb6732d225c0585632b31",
-            "ARTISTS": .array([
-                .object(["ART_ID": "27", "ART_NAME": "Daft Punk", "ROLE_ID": 0, "ART_PICTURE": "abc"]),
-                .object(["ART_ID": "99", "ART_NAME": "Pharrell", "ROLE_ID": 5, "ART_PICTURE": "def"]),
-            ]),
-            "EXPLICIT_TRACK_CONTENT": .object(["EXPLICIT_LYRICS_STATUS": explicit ? 1 : 0]),
-            "PHYSICAL_RELEASE_DATE": "2001-03-12",
-        ]),
-        album: album
+    let gateway = try! JSON(
+        parsing: """
+            {"SNG_ID": "3135556", "SNG_TITLE": "Harder, Better, Faster, Stronger", "DURATION": "226",
+             "TRACK_NUMBER": "4", "DISK_NUMBER": "1", "ISRC": "GBDUW0000059",
+             "MD5_ORIGIN": "000790eceb6cb6732d225c0585632b31", "PHYSICAL_RELEASE_DATE": "2001-03-12",
+             "ARTISTS": [{"ART_ID": "27", "ART_NAME": "Daft Punk", "ROLE_ID": 0, "ART_PICTURE": "abc"},
+                         {"ART_ID": "99", "ART_NAME": "Pharrell", "ROLE_ID": 5, "ART_PICTURE": "def"}],
+             "EXPLICIT_TRACK_CONTENT": {"EXPLICIT_LYRICS_STATUS": \(explicit ? 1 : 0)}}
+            """
     )
+    return Track(gateway: gateway, album: album)
 }
 
 private func path(_ url: URL) -> String {
@@ -72,12 +69,13 @@ private func path(_ url: URL) -> String {
 }
 
 @Test func `empty featured artists and explicit markers take their leading space with them`() {
-    #expect(TemplateEngine.render("%title% %featartists%", ["title": "Song", "featartists": ""]) == "Song")
-    #expect(
-        TemplateEngine.render("%title% %featartists%", ["title": "Song", "featartists": "(feat. X)"])
-            == "Song (feat. X)"
-    )
-    #expect(TemplateEngine.render("%title% %explicit%", ["title": "Song", "explicit": ""]) == "Song")
+    func render(_ template: String, featuring: String = "") -> String {
+        Template<TrackVariable>(template).render { $0 == .title ? "Song" : $0 == .featartists ? featuring : "" }
+    }
+    #expect(render("%title% %featartists%") == "Song")
+    #expect(render("%title% %featartists%", featuring: "(feat. X)") == "Song (feat. X)")
+    #expect(render("%title% %explicit%") == "Song")
+    #expect(render("%title%%%nope% %%title%") == "Song%%nope% %Song")
 }
 
 @Test func `an album download lands in artist and album folders when asked`() {

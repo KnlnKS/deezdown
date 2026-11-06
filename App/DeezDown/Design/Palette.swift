@@ -36,7 +36,7 @@ extension ShapeStyle where Self == Color {
     static var failure: Color { .failure }
 }
 
-enum Metrics {
+nonisolated enum Metrics {
     static let cardCorner: CGFloat = 12
     static let artworkCorner: CGFloat = 8
     static let gutter: CGFloat = 28

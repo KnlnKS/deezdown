@@ -28,7 +28,7 @@ public struct DeezerUser: Sendable, Equatable, Identifiable {
         return true
     }
 
-    init(results: JSONValue) {
+    init(results: JSON) {
         let user = results["USER"]
         let options = user["OPTIONS"]
         id = user["USER_ID"].stringValue ?? "0"

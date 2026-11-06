@@ -16,107 +16,50 @@ struct DownloadPaths: Sendable, Equatable {
     var extrasDirectory: URL
 }
 
+/// The settings' naming templates, read once, and what fills them in.
 public struct PathBuilder: Sendable {
     let settings: DownloadSettings
+    private let trackname, albumTrackname, playlistTrackname: Template<TrackVariable>
+    private let albumFolder, coverImage: Template<AlbumVariable>
+    private let artistFolder, artistImage: Template<ArtistVariable>
+    private let playlistFolder: Template<PlaylistVariable>
+    private let playlistFile: Template<CollectionVariable>
 
-    func trackVariables(_ track: Track, _ context: DownloadContext) -> TemplateVariables {
-        let date = track.date ?? track.album.date
-        let featured = track.featuredArtistsString
-        return [
-            "title": track.title,
-            "artist": track.mainArtist.name,
-            "artists": track.artists.joined(separator: ", "),
-            "tagsartists": track.artistsString,
-            "allartists": track.fullArtistsString,
-            "mainartists": track.mainArtistsString,
-            "featartists": featured.isEmpty ? "" : "(\(featured))",
-            "album": track.album.title,
-            "albumartist": track.album.mainArtist.name,
-            "tracknumber": NameSanitizer.pad(track.trackNumber, total: track.album.trackTotal, settings: settings),
-            "tracktotal": String(track.album.trackTotal),
-            "discnumber": String(track.discNumber),
-            "disctotal": String(track.album.discTotal),
-            "genre": track.album.genres.first ?? "Unknown",
-            "year": date?.year ?? "",
-            "date": track.date?.formatted(settings.dateFormat) ?? "",
-            "bpm": track.bpm > 0 ? String(Int(track.bpm.rounded())) : "",
-            "label": track.album.label,
-            "isrc": track.isrc,
-            "upc": track.album.barcode,
-            "explicit": track.explicit ? "(Explicit)" : "",
-            "track_id": track.id,
-            "album_id": track.album.id,
-            "artist_id": track.mainArtist.id,
-            "playlist_id": context.playlist?.id ?? "",
-            "position": NameSanitizer.pad(
-                context.playlist != nil ? (track.position ?? track.trackNumber) : track.trackNumber,
-                total: context.playlist?.trackCount ?? track.album.trackTotal,
-                settings: settings
-            ),
-        ]
+    init(settings: DownloadSettings) {
+        self.settings = settings
+        trackname = Template(settings.tracknameTemplate)
+        albumTrackname = Template(settings.albumTracknameTemplate)
+        playlistTrackname = Template(settings.playlistTracknameTemplate)
+        playlistFolder = Template(settings.playlistNameTemplate)
+        artistFolder = Template(settings.artistNameTemplate)
+        albumFolder = Template(settings.albumNameTemplate)
+        playlistFile = Template(settings.playlistFilenameTemplate)
+        coverImage = Template(settings.coverImageTemplate)
+        artistImage = Template(settings.artistImageTemplate)
     }
 
-    func albumVariables(_ track: Track, _ context: DownloadContext) -> TemplateVariables {
-        let album = track.album
-        return [
-            "album": album.title,
-            "album_id": album.id,
-            "genre": album.isPlaylistCompilation ? "Compile" : (album.genres.first ?? "Unknown"),
-            "artist": album.mainArtist.name,
-            "artists": album.artists.joined(separator: ", "),
-            "artist_id": album.mainArtist.id,
-            "root_artist": context.rootArtist?.name ?? album.mainArtist.name,
-            "root_artist_id": context.rootArtist?.id ?? album.mainArtist.id,
-            "playlist": context.playlist?.title ?? "",
-            "tracktotal": String(album.trackTotal),
-            "disctotal": String(album.discTotal),
-            "type": album.recordType.rawValue.prefix(1).uppercased() + album.recordType.rawValue.dropFirst(),
-            "upc": album.barcode,
-            "explicit": album.explicit ? "(Explicit)" : "",
-            "label": album.label,
-            "year": album.date?.year ?? "",
-            "date": album.date?.formatted(settings.dateFormat) ?? "",
-            "bitrate": context.format.displayName,
-        ]
-    }
-
-    func artistVariables(_ track: Track, _ context: DownloadContext) -> TemplateVariables {
-        [
-            "artist": track.album.mainArtist.name,
-            "artist_id": track.album.mainArtist.id,
-            "root_artist": context.rootArtist?.name ?? track.album.mainArtist.name,
-            "root_artist_id": context.rootArtist?.id ?? track.album.mainArtist.id,
-        ]
-    }
-
-    func playlistVariables(_ playlist: Playlist, _ context: DownloadContext) -> TemplateVariables {
-        [
-            "playlist": playlist.title,
-            "playlist_id": playlist.id,
-            "owner": playlist.owner,
-            "owner_id": playlist.ownerID,
-            "year": playlist.date?.year ?? "",
-            "date": playlist.date?.formatted(settings.dateFormat) ?? "",
-            "explicit": playlist.explicit ? "(Explicit)" : "",
-            "today": context.today.formatted(settings.dateFormat),
-        ]
-    }
+    /// The placeholders each template can use, for Settings to offer.
+    public static let trackTokens = Template<TrackVariable>.tokens
+    public static let albumTokens = Template<AlbumVariable>.tokens
+    public static let artistTokens = Template<ArtistVariable>.tokens
+    public static let playlistTokens = Template<PlaylistVariable>.tokens
+    public static let collectionTokens = Template<CollectionVariable>.tokens
 
     func paths(for track: Track, context: DownloadContext) -> DownloadPaths {
-        let asCompilation = settings.tags.savePlaylistAsCompilation && context.playlist != nil
+        let asCompilation = settings.tags[.savePlaylistAsCompilation] && context.playlist != nil
         let insidePlaylist = context.playlist != nil && !asCompilation
         let followsAlbumStructure = !insidePlaylist || settings.createStructurePlaylist
 
         var directory = URL(fileURLWithPath: settings.downloadLocation, isDirectory: true)
 
         if insidePlaylist, settings.createPlaylistFolder, let playlist = context.playlist {
-            directory = nest(directory, settings.playlistNameTemplate, playlistVariables(playlist, context))
+            directory = nest(directory, playlistFolder) { playlistValue($0, playlist, context) }
         }
         let playlistDirectory = insidePlaylist ? directory : nil
 
         var artistDirectory: URL?
         if followsAlbumStructure, settings.createArtistFolder {
-            directory = nest(directory, settings.artistNameTemplate, artistVariables(track, context))
+            directory = nest(directory, artistFolder) { artistValue($0, track, context) }
             artistDirectory = directory
         }
 
@@ -125,7 +68,7 @@ public struct PathBuilder: Sendable {
             && (!context.isSingleTrackDownload || settings.createSingleFolder)
         var coverDirectory: URL?
         if wantsAlbumFolder {
-            directory = nest(directory, settings.albumNameTemplate, albumVariables(track, context))
+            directory = nest(directory, albumFolder) { albumValue($0, track, context) }
             coverDirectory = directory
         }
         let extrasDirectory = playlistDirectory ?? directory
@@ -134,7 +77,7 @@ public struct PathBuilder: Sendable {
             directory = directory.appending(path: "CD\(track.discNumber)")
         }
 
-        var parts = components(filenameTemplate(for: context), trackVariables(track, context))
+        var parts = components(filename(for: context)) { trackValue($0, track, context) }
         let filename = parts.removeLast()
 
         return DownloadPaths(
@@ -148,64 +91,143 @@ public struct PathBuilder: Sendable {
 
     /// As in deemix, the template follows what was asked for: a playlist, even one saved as a
     /// compilation, names its tracks with the playlist template.
-    func filenameTemplate(for context: DownloadContext) -> String {
+    func filename(for context: DownloadContext) -> Template<TrackVariable> {
         if context.playlist != nil {
-            settings.playlistTracknameTemplate
+            playlistTrackname
         } else if context.isSingleTrackDownload && !settings.createSingleFolder {
-            settings.tracknameTemplate
+            trackname
         } else {
-            settings.albumTracknameTemplate
+            albumTrackname
         }
     }
 
-    func collectionVariables(_ item: QueueItem, playlist: Playlist?, size: Int) -> TemplateVariables {
-        [
-            "title": item.title,
-            "artist": item.subtitle,
-            "size": String(size),
-            "type": item.link.kind,
-            "id": item.link.identifier,
-            "playlist": playlist?.title ?? "",
-            "bitrate": item.format.displayName,
-        ]
+    func coverName(_ track: Track, _ context: DownloadContext) -> String {
+        name(coverImage, fallback: "cover") { albumValue($0, track, context) }
     }
 
+    func artistImageName(_ track: Track, _ context: DownloadContext) -> String {
+        name(artistImage, fallback: "folder") { artistValue($0, track, context) }
+    }
+
+    func playlistFileName(_ item: QueueItem, playlist: Playlist?, size: Int) -> String {
+        name(playlistFile, fallback: "playlist") { variable in
+            switch variable {
+            case .title: item.title
+            case .artist: item.subtitle
+            case .size: String(size)
+            case .type: item.link.kind
+            case .id: item.link.identifier
+            case .playlist: playlist?.title ?? ""
+            case .bitrate: item.format.displayName
+            }
+        }
+    }
+
+    // MARK: - Values
+
+    private func trackValue(_ variable: TrackVariable, _ track: Track, _ context: DownloadContext) -> String {
+        switch variable {
+        case .title: track.title
+        case .artist: track.mainArtist.name
+        case .artists: track.artists.joined(separator: ", ")
+        case .tagsartists: track.artistsString
+        case .allartists: track.fullArtistsString
+        case .mainartists: track.mainArtistsString
+        case .featartists: track.featuredArtistsString.isEmpty ? "" : "(\(track.featuredArtistsString))"
+        case .album: track.album.title
+        case .albumartist: track.album.mainArtist.name
+        case .tracknumber: NameSanitizer.pad(track.trackNumber, total: track.album.trackTotal, settings: settings)
+        case .tracktotal: String(track.album.trackTotal)
+        case .discnumber: String(track.discNumber)
+        case .disctotal: String(track.album.discTotal)
+        case .genre: track.album.genres.first ?? "Unknown"
+        case .year: (track.date ?? track.album.date)?.year ?? ""
+        case .date: track.date?.formatted(settings.dateFormat) ?? ""
+        case .bpm: track.bpm > 0 ? String(Int(track.bpm.rounded())) : ""
+        case .label: track.album.label
+        case .isrc: track.isrc
+        case .upc: track.album.barcode
+        case .explicit: track.explicit ? "(Explicit)" : ""
+        case .track_id: track.id
+        case .album_id: track.album.id
+        case .artist_id: track.mainArtist.id
+        case .playlist_id: context.playlist?.id ?? ""
+        case .position:
+            NameSanitizer.pad(
+                context.playlist != nil ? (track.position ?? track.trackNumber) : track.trackNumber,
+                total: context.playlist?.trackCount ?? track.album.trackTotal,
+                settings: settings
+            )
+        }
+    }
+
+    private func albumValue(_ variable: AlbumVariable, _ track: Track, _ context: DownloadContext) -> String {
+        let album = track.album
+        return switch variable {
+        case .album: album.title
+        case .album_id: album.id
+        case .genre: album.isPlaylistCompilation ? "Compile" : (album.genres.first ?? "Unknown")
+        case .artist: album.mainArtist.name
+        case .artist_id: album.mainArtist.id
+        case .root_artist: (context.rootArtist ?? album.mainArtist).name
+        case .root_artist_id: (context.rootArtist ?? album.mainArtist).id
+        case .artists: album.artists.joined(separator: ", ")
+        case .playlist: context.playlist?.title ?? ""
+        case .tracktotal: String(album.trackTotal)
+        case .disctotal: String(album.discTotal)
+        case .type: album.recordType.rawValue.prefix(1).uppercased() + album.recordType.rawValue.dropFirst()
+        case .upc: album.barcode
+        case .explicit: album.explicit ? "(Explicit)" : ""
+        case .label: album.label
+        case .year: album.date?.year ?? ""
+        case .date: album.date?.formatted(settings.dateFormat) ?? ""
+        case .bitrate: context.format.displayName
+        }
+    }
+
+    private func artistValue(_ variable: ArtistVariable, _ track: Track, _ context: DownloadContext) -> String {
+        let artist = track.album.mainArtist
+        return switch variable {
+        case .artist: artist.name
+        case .artist_id: artist.id
+        case .root_artist: (context.rootArtist ?? artist).name
+        case .root_artist_id: (context.rootArtist ?? artist).id
+        }
+    }
+
+    private func playlistValue(_ variable: PlaylistVariable, _ playlist: Playlist, _ context: DownloadContext) -> String {
+        switch variable {
+        case .playlist: playlist.title
+        case .playlist_id: playlist.id
+        case .owner: playlist.owner
+        case .owner_id: playlist.ownerID
+        case .year: playlist.date?.year ?? ""
+        case .date: playlist.date?.formatted(settings.dateFormat) ?? ""
+        case .explicit: playlist.explicit ? "(Explicit)" : ""
+        case .today: context.today.formatted(settings.dateFormat)
+        }
+    }
+
+    // MARK: - Components
+
     /// Cover, artist image and playlist file names stay a single component.
-    func collectionName(_ template: String, _ variables: TemplateVariables, fallback: String) -> String {
-        let name = components(template, variables).joined(separator: settings.illegalCharacterReplacer)
+    private func name<V>(_ template: Template<V>, fallback: String, _ value: (V) -> String) -> String {
+        let name = components(template, value).joined(separator: settings.illegalCharacterReplacer)
         return name == "dot" ? fallback : name
     }
 
-    private func nest(_ directory: URL, _ template: String, _ variables: TemplateVariables) -> URL {
-        components(template, variables).reduce(directory) { $0.appending(path: $1) }
+    private func nest<V>(_ directory: URL, _ template: Template<V>, _ value: (V) -> String) -> URL {
+        components(template, value).reduce(directory) { $0.appending(path: $1) }
     }
 
     /// Values are made safe before they go in, so only a slash in the template itself makes a
     /// folder, as in deemix.
-    private func components(_ template: String, _ variables: TemplateVariables) -> [String] {
+    private func components<V>(_ template: Template<V>, _ value: (V) -> String) -> [String] {
         let replacer = settings.illegalCharacterReplacer
-        let rendered = TemplateEngine.render(template, variables) { NameSanitizer.fixName($0, replacer: replacer) }
-        let parts = rendered.replacingOccurrences(of: "\\", with: "/").split(separator: "/").map {
+        let rendered = template.render(escape: { NameSanitizer.fixName($0, replacer: replacer) }, value)
+        let parts = rendered.split { $0 == "/" || $0 == "\\" }.map {
             NameSanitizer.component($0.trimmingCharacters(in: .whitespaces), replacer: replacer)
         }
         return parts.isEmpty ? ["dot"] : parts
     }
-}
-
-/// The placeholders each template can use, read off the variables a download fills in, so
-/// Settings can't offer one that would render as itself.
-extension PathBuilder {
-    private static let blank = (
-        builder: PathBuilder(settings: DownloadSettings()), track: Track(gateway: .null), context: DownloadContext()
-    )
-
-    public static let trackTokens = blank.builder.trackVariables(blank.track, blank.context).map(\.key)
-    public static let albumTokens = blank.builder.albumVariables(blank.track, blank.context).map(\.key)
-    public static let artistTokens = blank.builder.artistVariables(blank.track, blank.context).map(\.key)
-    public static let playlistTokens = blank.builder.playlistVariables(Playlist(gateway: .null), blank.context)
-        .map(\.key)
-    public static let collectionTokens = blank.builder.collectionVariables(
-        QueueItem(link: .track(""), title: "", subtitle: "", cover: Artwork(md5: "", kind: .cover), format: .flac),
-        playlist: nil, size: 0
-    ).map(\.key)
 }

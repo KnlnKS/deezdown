@@ -21,30 +21,24 @@ struct CollectionExtras {
     }
 
     mutating func noteArtwork(
-        for track: Track, at destination: DownloadPaths, context: DownloadContext, settings: DownloadSettings
+        for track: Track, at destination: DownloadPaths, context: DownloadContext, builder: PathBuilder
     ) {
-        let builder = PathBuilder(settings: settings)
+        let settings = builder.settings
         if settings.saveArtwork, let folder = destination.coverDirectory, !track.album.cover.isEmpty {
-            let name = builder.collectionName(
-                settings.coverImageTemplate, builder.albumVariables(track, context), fallback: "cover"
-            )
-            albumArt[folder.appending(path: name)] = track.album.cover
+            albumArt[folder.appending(path: builder.coverName(track, context))] = track.album.cover
         }
         if settings.saveArtworkArtist, let folder = destination.artistDirectory,
             !track.album.mainArtist.picture.isEmpty
         {
-            let name = builder.collectionName(
-                settings.artistImageTemplate, builder.artistVariables(track, context), fallback: "folder"
-            )
-            artistArt[folder.appending(path: name)] = track.album.mainArtist.picture
+            artistArt[folder.appending(path: builder.artistImageName(track, context))] = track.album.mainArtist.picture
         }
     }
 
     func write(
         for item: QueueItem, from collection: ResolvedCollection, context: DownloadContext,
-        settings: DownloadSettings, artworkStore: ArtworkStore
+        builder: PathBuilder, artworkStore: ArtworkStore
     ) async {
-        let builder = PathBuilder(settings: settings)
+        let settings = builder.settings
         guard let firstTrack = collection.tracks.first?.applying(settings) else { return }
         let extras = builder.paths(for: firstTrack, context: context).extrasDirectory
 
@@ -53,24 +47,18 @@ struct CollectionExtras {
         }
         // Deezer has no PNG artist images.
         images += artistArt.map { base, picture in (picture, .jpeg(quality: settings.jpegImageQuality), base) }
-        if settings.saveArtwork, !settings.tags.savePlaylistAsCompilation, let playlist = context.playlist,
+        if settings.saveArtwork, !settings.tags[.savePlaylistAsCompilation], let playlist = context.playlist,
             !playlist.picture.isEmpty
         {
             var cover = firstTrack
             cover.album.makePlaylistCompilation(playlist)
-            let name = builder.collectionName(
-                settings.coverImageTemplate, builder.albumVariables(cover, context), fallback: "cover"
-            )
+            let name = builder.coverName(cover, context)
             images += settings.localArtworkFormats.map { (playlist.picture, $0, extras.appending(path: name)) }
         }
         await save(images, settings: settings, artworkStore: artworkStore)
 
         if settings.createM3U8File, !collection.isSingleTrack {
-            let name = builder.collectionName(
-                settings.playlistFilenameTemplate,
-                builder.collectionVariables(item, playlist: collection.playlist, size: files.count),
-                fallback: "playlist"
-            )
+            let name = builder.playlistFileName(item, playlist: collection.playlist, size: files.count)
             try? M3U8Writer.write(files: files, to: extras.appending(path: "\(name).m3u8"), relativeTo: extras)
         }
 

@@ -34,16 +34,15 @@ struct Search: AsyncParsableCommand {
             let result = try await fetch(library, words: words, kind: kind, start: start)
             printPage(result, start: start)
         } else {
-            var results: [SearchKind: ResultPage] = [:]
-            try await withThrowingTaskGroup(of: ResultPage.self) { group in
-                for kind in SearchKind.allCases {
-                    group.addTask { try await fetch(library, words: words, kind: kind, start: start) }
+            let kinds = SearchKind.allCases
+            var results = [ResultPage?](repeating: nil, count: kinds.count)
+            try await withThrowingTaskGroup(of: (Int, ResultPage).self) { group in
+                for (index, kind) in kinds.enumerated() {
+                    group.addTask { (index, try await fetch(library, words: words, kind: kind, start: start)) }
                 }
-                for try await result in group { results[result.kind] = result }
+                for try await (index, result) in group { results[index] = result }
             }
-            for kind in SearchKind.allCases {
-                if let result = results[kind] { printPage(result, start: start) }
-            }
+            for result in results.compactMap(\.self) { printPage(result, start: start) }
         }
     }
 

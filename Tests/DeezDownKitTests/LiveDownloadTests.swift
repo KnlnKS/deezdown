@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import DeezDownKit
 
@@ -25,15 +26,15 @@ struct LiveTagging {
         try await session.login(arl: #require(liveARL))
 
         var settings = DownloadSettings()
-        settings.tags.lyrics = true
-        settings.tags.replayGain = true
-        settings.tags.trackTotal = true
-        settings.tags.discTotal = true
-        settings.tags.explicit = true
-        settings.tags.source = true
+        settings.tags[.lyrics] = true
+        settings.tags[.replayGain] = true
+        settings.tags[.trackTotal] = true
+        settings.tags[.discTotal] = true
+        settings.tags[.explicit] = true
+        settings.tags[.source] = true
 
-        let gateway = try await session.trackData(id: "3135556")
-        var track = Track(gateway: gateway, album: Album(gateway: try await session.albumData(id: "302127")))
+        let (gateway, page) = try await session.trackData(id: "3135556")
+        var track = Track(gateway: gateway, page: page, album: Album(gateway: try await session.albumData(id: "302127")))
         track.lyrics = Lyrics(results: try await session.lyrics(trackID: "3135556"))
         track = track.applying(settings)
 
@@ -45,12 +46,16 @@ struct LiveTagging {
         let destination = URL(fileURLWithPath: NSTemporaryDirectory())
             .appending(path: "deezdown-tagged.\(format.fileExtension)")
         defer { try? FileManager.default.removeItem(at: destination) }
-        let written = try await MediaDownloader().download(media, to: destination)
-        #expect(written == Int64(track.filesize(for: format)))
-
         let artwork = await ArtworkStore().image(track.album.cover, size: 800, format: .jpeg(quality: 90))
         #expect(artwork?.isEmpty == false)
-        try await Tagger.tag(track, format: format, at: destination, artwork: artwork, settings: settings)
+        let received = Mutex(0.0)
+        let tagged = try await MediaDownloader().download(media, to: destination) { [track, settings] in
+            await Tagger.layout(track, format: format, artwork: artwork, settings: settings)
+        } onProgress: { fraction in
+            received.withLock { $0 = fraction }
+        }
+        #expect(tagged)
+        #expect(received.withLock { $0 } == 1)
 
         let errors = try ffmpeg("ffmpeg", "-v", "error", "-i", destination.path(percentEncoded: false), "-f", "null", "-")
         #expect(errors.isEmpty, "ffmpeg reported: \(errors)")

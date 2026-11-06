@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ArtistRole: String, Sendable, Codable, Equatable {
+enum ArtistRole: String, Sendable, Codable, Equatable {
     case main = "Main"
     case featured = "Featured"
     case other = "Other"
@@ -14,18 +14,18 @@ public enum ArtistRole: String, Sendable, Codable, Equatable {
     }
 }
 
-public struct ArtistRef: Sendable, Codable, Equatable {
-    public var id: String
-    public var name: String
-    public var picture = Artwork(md5: "", kind: .artist)
-    public var role = ArtistRole.main
+struct ArtistRef: Sendable, Codable, Equatable {
+    var id: String
+    var name: String
+    var picture = Artwork(md5: "", kind: .artist)
+    var role = ArtistRole.main
 
-    public static let variousArtistsID = "5080"
-    public var isVariousArtists: Bool { id == Self.variousArtistsID }
+    static let variousArtistsID = "5080"
+    var isVariousArtists: Bool { id == Self.variousArtistsID }
 }
 
 extension ArtistRef {
-    init(gateway: JSONValue) {
+    init(gateway: JSON) {
         id = gateway["ART_ID"].stringValue ?? "0"
         name = gateway["ART_NAME"].stringValue ?? ""
         picture = Artwork(md5: gateway["ART_PICTURE"].stringValue ?? "", kind: .artist)
@@ -33,7 +33,7 @@ extension ArtistRef {
     }
 
     /// The public API names an artist's picture only inside its image URLs.
-    init?(publicData: JSONValue) {
+    init?(publicData: JSON) {
         guard let id = publicData["id"].stringValue, let name = publicData["name"].stringValue else { return nil }
         let md5 = (publicData["picture_small"].stringValue ?? "").components(separatedBy: "/artist/").dropFirst().first?
             .prefix { $0 != "/" }

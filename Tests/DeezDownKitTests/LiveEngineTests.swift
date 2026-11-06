@@ -64,6 +64,19 @@ final class LiveEngine {
         #expect(FileManager.default.fileExists(atPath: expected.path(percentEncoded: false)))
     }
 
+    @Test func `an album paused mid-download finishes once resumed`() async throws {
+        settings.maxBitrate = .mp3_128
+        let engine = try await engine()
+        try await engine.enqueue([.album("302127")])
+        for await queue in await engine.events() where queue.first?.status == .downloading { break }
+        await engine.pause()
+        #expect(await engine.queue.first?.status == .paused)
+        await engine.resume()
+        let item = try #require(await drain(engine).first)
+        #expect(item.status == .completed, "issues: \(item.issues.map(\.message))")
+        #expect(item.completedTracks == 14)
+    }
+
     @Test func `the queue survives a restart`() async throws {
         let engine = try await engine()
         try await engine.enqueue([.album("302127")])

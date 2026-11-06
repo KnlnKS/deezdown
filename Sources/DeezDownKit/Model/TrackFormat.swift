@@ -26,6 +26,18 @@ public enum TrackFormat: Int, Sendable, CaseIterable, Codable, Comparable {
         }
     }
 
+    var filesizeKey: String {
+        switch self {
+        case .flac: "FILESIZE_FLAC"
+        case .mp3_320: "FILESIZE_MP3_320"
+        case .mp3_128: "FILESIZE_MP3_128"
+        case .mp4ra3: "FILESIZE_MP4_RA3"
+        case .mp4ra2: "FILESIZE_MP4_RA2"
+        case .mp4ra1: "FILESIZE_MP4_RA1"
+        case .default, .local: "FILESIZE_MP3_MISC"
+        }
+    }
+
     public var fileExtension: String {
         switch self {
         case .flac: "flac"

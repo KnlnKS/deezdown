@@ -12,10 +12,10 @@ public struct DeezerLibrary: Sendable {
     public func search(_ query: String, limit: Int) async throws -> SearchResults {
         let page = try await session.searchAll(query: query, limit: limit)
         return SearchResults(
-            tracks: page["TRACK"]["data"].arrayValue.map(TrackSummary.init(gateway:)),
-            albums: page["ALBUM"]["data"].arrayValue.map(AlbumSummary.init(gateway:)),
-            artists: page["ARTIST"]["data"].arrayValue.map(ArtistSummary.init(gateway:)),
-            playlists: page["PLAYLIST"]["data"].arrayValue.map(PlaylistSummary.init(gateway:))
+            tracks: page["TRACK"]["data"].array.map(TrackSummary.init(gateway:)),
+            albums: page["ALBUM"]["data"].array.map(AlbumSummary.init(gateway:)),
+            artists: page["ARTIST"]["data"].array.map(ArtistSummary.init(gateway:)),
+            playlists: page["PLAYLIST"]["data"].array.map(PlaylistSummary.init(gateway:))
         )
     }
 
@@ -42,11 +42,11 @@ public struct DeezerLibrary: Sendable {
         return AlbumDetail(
             summary: summary,
             tracks: tracks,
-            artistPicture: data["ARTISTS"].arrayValue
+            artistPicture: data["ARTISTS"].array
                 .first { $0["ART_ID"].stringValue == summary.artistID }?["ART_PICTURE"].stringValue
                 ?? data["ART_PICTURE"].stringValue ?? "",
             label: data["LABEL_NAME"].stringValue ?? publicData?["label"].stringValue ?? "",
-            genres: publicData?["genres"]["data"].arrayValue.compactMap { $0["name"].stringValue } ?? [],
+            genres: publicData?["genres"]["data"].array.compactMap { $0["name"].stringValue } ?? [],
             discTotal: data["NUMBER_DISK"].intValue ?? 1
         )
     }
@@ -68,7 +68,7 @@ public struct DeezerLibrary: Sendable {
         return ArtistDetail(
             summary: ArtistSummary(gateway: page["DATA"]),
             biography: page["BIO"]["BIO"].stringValue?.strippingHTML ?? "",
-            topTracks: page["TOP"]["data"].arrayValue.map(TrackSummary.init(gateway:)),
+            topTracks: page["TOP"]["data"].array.map(TrackSummary.init(gateway:)),
             albums: ArtistTab.sorting(try await discographyTask, artistID: id)
         )
     }
@@ -110,8 +110,8 @@ public struct DeezerLibrary: Sendable {
         let top = try await chartsTask
         return HomeFeed(
             history: (try? await historyTask) ?? [],
-            playlists: ((try? await playlistsTask) ?? []).map(PlaylistSummary.init(gateway:)),
-            artists: ((try? await artistsTask) ?? []).map(ArtistSummary.init(gateway:)),
+            playlists: (try? await playlistsTask)?.map(PlaylistSummary.init(gateway:)) ?? [],
+            artists: (try? await artistsTask)?.map(ArtistSummary.init(gateway:)) ?? [],
             topAlbums: top.albums,
             topPlaylists: top.playlists
         )
@@ -122,8 +122,8 @@ public struct DeezerLibrary: Sendable {
     public func charts() async throws -> SearchResults {
         let results = try await session.publicAPI("chart/0", query: ["limit": "30"])
         return SearchResults(
-            albums: results["albums"]["data"].arrayValue.map(AlbumSummary.init(publicData:)),
-            playlists: results["playlists"]["data"].arrayValue.map(PlaylistSummary.init(publicData:))
+            albums: results["albums"]["data"].array.map(AlbumSummary.init(publicData:)),
+            playlists: results["playlists"]["data"].array.map(PlaylistSummary.init(publicData:))
         )
     }
 

@@ -18,13 +18,16 @@ struct QueueSummary: Equatable {
     var canRetry = false
     var canClear = false
 
+    /// One pass over the queue, which can be thousands of entries long.
     init(_ queue: [QueueItem] = []) {
         isEmpty = queue.isEmpty
-        active = queue.count { !$0.status.isFinished }
-        canPause = queue.contains(where: \.canPause)
-        canResume = queue.contains(where: \.canResume)
-        canRetry = queue.contains(where: \.canRetry)
-        canClear = queue.contains(where: \.canClear)
+        for item in queue {
+            if !item.status.isFinished { active += 1 }
+            canPause = canPause || item.canPause
+            canResume = canResume || item.canResume
+            canRetry = canRetry || item.canRetry
+            canClear = canClear || item.canClear
+        }
     }
 }
 

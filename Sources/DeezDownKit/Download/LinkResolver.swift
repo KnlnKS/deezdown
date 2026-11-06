@@ -33,7 +33,7 @@ struct LinkResolver: Sendable {
     }
 
     /// A UPC is looked up on the public API, whose answer is also the album's public entry.
-    private func numericAlbumID(_ id: String) async throws -> (id: String, publicData: JSONValue?) {
+    private func numericAlbumID(_ id: String) async throws -> (id: String, publicData: JSON?) {
         guard id.hasPrefix("upc:") else { return (id, nil) }
         let results = try await session.publicAlbum(upc: String(id.dropFirst(4)))
         guard let resolved = results["id"].stringValue, resolved != "0" else {
@@ -44,12 +44,12 @@ struct LinkResolver: Sendable {
 
     private func resolveTrack(_ rawID: String) async throws -> ResolvedCollection {
         let id = try await numericTrackID(rawID)
-        let gateway = try await session.trackData(id: id)
+        let (gateway, page) = try await session.trackData(id: id)
         guard gateway["SNG_ID"].stringValue != nil else { throw DownloadFailure(.notOnDeezer) }
 
         let albumID = gateway["ALB_ID"].stringValue ?? "0"
         let album = albumID == "0" ? nil : try? await session.enrichedAlbum(id: albumID)
-        let track = Track(gateway: gateway, album: album)
+        let track = Track(gateway: gateway, page: page, album: album)
 
         return ResolvedCollection(
             title: track.title,
@@ -118,7 +118,7 @@ struct LinkResolver: Sendable {
         )
     }
 
-    private static func ordered(_ entries: [JSONValue], in playlist: Playlist) -> [Track] {
+    private static func ordered(_ entries: JSON.Elements, in playlist: Playlist) -> [Track] {
         entries.enumerated().map { index, entry in
             var track = Track(gateway: entry, playlist: playlist)
             track.position = index + 1

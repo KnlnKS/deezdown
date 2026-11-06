@@ -25,7 +25,7 @@ public struct Artwork: Sendable, Codable, Equatable, Hashable {
         self.kind = kind
     }
 
-    init(playlist gateway: JSONValue) {
+    init(playlist gateway: JSON) {
         md5 = gateway["PLAYLIST_PICTURE"].stringValue ?? ""
         kind = Kind(rawValue: gateway["PICTURE_TYPE"].stringValue ?? "playlist") ?? .playlist
     }
