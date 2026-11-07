@@ -18,7 +18,7 @@ struct SearchScreen: View {
             } description: {
                 Text("Find artists, albums, tracks and playlists — or paste a link to queue it directly.")
             }
-            .blendsWithToolbar()
+            .stillPage()
         } else {
             TabbedPage(selection: $tab, options: Self.tabs.map { ($0, $0?.title ?? "All") }) {
                 QueryResults(query: query, tab: $tab).id(query)
@@ -47,7 +47,7 @@ private struct QueryResults: View {
         case nil: overview
         case .track:
             PagedResults(query: query, page: $tracks) { tracks in
-                ForEach(tracks) { track in
+                TrackRows(tracks: tracks) { _, track in
                     TrackRow(track: track, showsArtwork: true, showsAlbum: true)
                         .padding(.vertical, 3)
                         .padding(.horizontal, Metrics.gutter)
@@ -62,19 +62,21 @@ private struct QueryResults: View {
     }
 
     private var overview: some View {
-        Fetched("search-\(query)") { library in
-            try await Task.sleep(for: typingPause)
-            // Only the tracks follow the limit, and the overview shows five.
-            return try await library.search(query, limit: 5)
-        } content: { found in
+        Fetched(
+            Resource(key: "search-\(query)") { library in
+                try await Task.sleep(for: typingPause)
+                // Only the tracks follow the limit, and the overview shows five.
+                return try await library.search(query, limit: 5)
+            }
+        ) { found in
             if found.isEmpty {
-                ContentUnavailableView.search(text: query)
+                ContentUnavailableView.search(text: query).stillPage()
             } else {
                 ScreenScroll {
                     if !found.tracks.isEmpty {
                         SectionHeader("Tracks") { viewAll(.track) }
                         VStack(spacing: 0) {
-                            ForEach(found.tracks.prefix(5)) { track in
+                            TrackRows(tracks: found.tracks, limit: 5) { _, track in
                                 TrackRow(track: track, showsArtwork: true, showsAlbum: true)
                                     .padding(.vertical, 2)
                             }
@@ -152,7 +154,7 @@ private struct PagedResults<Item: Searchable, Content: View>: View {
             // pauses it.
             if !Task.isCancelled {
                 page.isExhausted = true
-                model.show(Toast(message: error.localizedDescription, kind: .failure))
+                model.toasts.show(error.localizedDescription, .failure)
             }
         }
     }

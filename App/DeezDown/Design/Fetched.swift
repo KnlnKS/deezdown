@@ -11,22 +11,15 @@ struct Fetched<Value, Content: View>: View {
     }
 
     @Environment(AppModel.self) private var model
-    var key: String
+    var resource: Resource<Value>
     var refreshable = false
-    var fetch: (DeezerLibrary) async throws -> Value
     @ViewBuilder var content: (Value) -> Content
 
     @State private var phase = Phase.loading
 
-    init(
-        _ key: String,
-        refreshable: Bool = false,
-        fetch: @escaping (DeezerLibrary) async throws -> Value,
-        @ViewBuilder content: @escaping (Value) -> Content
-    ) {
-        self.key = key
+    init(_ resource: Resource<Value>, refreshable: Bool = false, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.resource = resource
         self.refreshable = refreshable
-        self.fetch = fetch
         self.content = content
     }
 
@@ -38,7 +31,7 @@ struct Fetched<Value, Content: View>: View {
                     .controlSize(.large)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, 80)
-                    .blendsWithToolbar()
+                    .stillPage()
             case .loaded(let value):
                 content(value)
             case .failed(let message):
@@ -49,7 +42,7 @@ struct Fetched<Value, Content: View>: View {
                 } actions: {
                     Button("Try Again") { Task { await load() } }
                 }
-                .blendsWithToolbar()
+                .stillPage()
             }
         }
         .toolbar {
@@ -60,24 +53,21 @@ struct Fetched<Value, Content: View>: View {
                 }
             }
         }
-        .task(id: key) { await load() }
+        .task(id: resource.key) { await load() }
     }
 
-    /// A refresh skips the cache and keeps the page up until the new one arrives.
+    /// A refresh skips the cache and keeps the page up until the new one arrives, or for good
+    /// if none does.
     private func load(refresh: Bool = false) async {
         if !refresh {
-            if let cached = model.cache.value(key, as: Value.self) {
-                phase = .loaded(cached)
-                return
-            }
+            if let cached = model.cache.cached(resource) { return phase = .loaded(cached) }
             phase = .loading
         }
         do {
-            let fresh = try await fetch(model.library)
-            model.cache.store(fresh, for: key)
-            phase = .loaded(fresh)
+            phase = .loaded(try await model.cache.fetch(resource))
         } catch {
-            phase = .failed(error.localizedDescription)
+            guard refresh, case .loaded = phase else { return phase = .failed(error.localizedDescription) }
+            model.toasts.show(error.localizedDescription, .failure)
         }
     }
 }

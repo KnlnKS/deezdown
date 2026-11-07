@@ -17,6 +17,9 @@ public actor DeezerSession {
     private var apiToken: String?
     private var licenseRefreshedAt: ContinuousClock.Instant?
     private var userRefresh: Task<DeezerUser?, any Error>?
+    /// Bumped by every logout, so a gateway answer to a request sent before it, such as a user
+    /// refresh still in flight, can't sign the old account back in.
+    private var generation = 0
 
     public init() {
         let configuration = URLSessionConfiguration.deezer(connectionsPerHost: 12, timeout: 30)
@@ -36,8 +39,10 @@ public actor DeezerSession {
     }
 
     public func logout() {
+        generation += 1
         user = nil
         apiToken = nil
+        userRefresh = nil
         urlSession.configuration.httpCookieStorage?.removeCookies(since: .distantPast)
     }
 
@@ -55,7 +60,7 @@ public actor DeezerSession {
         if let refreshing = userRefresh { return try await refreshing.value }
         let refresh = Task { try await loadUser() }
         userRefresh = refresh
-        defer { userRefresh = nil }
+        defer { if userRefresh == refresh { userRefresh = nil } }
         return try await refresh.value
     }
 
@@ -85,6 +90,7 @@ public actor DeezerSession {
     func gateway(_ method: String, _ arguments: [String: JSONValue] = [:]) async throws -> JSON {
         var arguments = arguments
         var attempt = 0
+        let started = generation
 
         while true {
             attempt += 1
@@ -111,6 +117,7 @@ public actor DeezerSession {
                 try await Task.sleep(for: .seconds(2))
                 continue
             }
+            guard started == generation else { throw DeezerError.notLoggedIn }
 
             if method == "deezer.getUserData", let form = body["results"]["checkForm"].stringValue {
                 apiToken = form

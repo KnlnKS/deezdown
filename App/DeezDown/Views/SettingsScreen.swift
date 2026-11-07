@@ -22,6 +22,9 @@ struct SettingsScreen: View {
             Tab("Metadata", systemImage: "slider.horizontal.3") {
                 MetadataSettings(settings: $model.settings)
             }
+            Tab("Account", systemImage: "person.crop.circle") {
+                AccountSettings()
+            }
         }
         .frame(width: 560, height: 460)
         .tint(.brand)
@@ -35,6 +38,38 @@ private struct SettingsForm<Content: View>: View {
         Form { content() }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
+    }
+}
+
+private struct AccountSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmsSignOut = false
+
+    var body: some View {
+        let active = model.summary.active
+        SettingsForm {
+            if let user = model.user {
+                HStack(spacing: 12) {
+                    ArtworkView(picture: Artwork(md5: user.pictureMD5, kind: .user), side: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(user.name).font(.headline)
+                        Text("\(user.plan) · \(user.country)").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Sign Out") { if active > 0 { confirmsSignOut = true } else { model.signOut() } }
+                        .confirmationDialog(
+                            "Sign out and cancel \(active == 1 ? "1 download" : "\(active) downloads")?",
+                            isPresented: $confirmsSignOut
+                        ) {
+                            Button("Sign Out", role: .destructive, action: model.signOut)
+                        } message: {
+                            Text("Downloads that haven't finished are canceled. Retry them once you sign in again.")
+                        }
+                }
+            } else {
+                Text("Not signed in").foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -59,6 +94,7 @@ private struct GeneralSettings: View {
                             .tag(format)
                     }
                 }
+                .help("Playback streams at this quality too, and 360 Reality Audio as FLAC")
                 Toggle("Fall back to a lower quality when unavailable", isOn: $settings.fallbackBitrate)
                 Toggle("Search Deezer for an alternative when a track fails", isOn: $settings.fallbackSearch)
                 Toggle("Try other releases with the same ISRC", isOn: $settings.fallbackISRC)

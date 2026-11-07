@@ -9,19 +9,30 @@ enum Motion {
 
 extension View {
     /// Presses read as instant because the scale lands on pointer-down, not on release.
-    func pressable() -> some View {
-        buttonStyle(PressableButtonStyle())
+    /// `hitSide` is the least square the button answers the pointer across, however small its glyph.
+    func pressable(hitSide: CGFloat = 0) -> some View {
+        buttonStyle(PressableButtonStyle(hitSide: hitSide))
     }
 }
 
 struct PressableButtonStyle: ButtonStyle {
+    var hitSide: CGFloat
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .frame(minWidth: hitSide, minHeight: hitSide)
+            .contentShape(.rect)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .opacity(opacity(isPressed: configuration.isPressed))
             .animation(Motion.quick, value: configuration.isPressed)
+    }
+
+    private func opacity(isPressed: Bool) -> Double {
+        if !isEnabled { return 0.3 }
+        return isPressed ? 0.85 : 1
     }
 }
 

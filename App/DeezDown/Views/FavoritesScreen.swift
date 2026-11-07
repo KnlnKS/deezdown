@@ -22,7 +22,7 @@ struct FavoritesScreen: View {
     }
 
     private var content: some View {
-        Fetched("favorites", refreshable: true) { try await $0.favorites() } content: { results in
+        Fetched(Resource(key: "favorites") { try await $0.favorites() }, refreshable: true) { results in
             switch tab {
             case .playlist where results.playlists.isEmpty,
                 .album where results.albums.isEmpty,
@@ -33,11 +33,12 @@ struct FavoritesScreen: View {
                 } description: {
                     Text("\(tab.title) you favorite on Deezer show up here.")
                 }
+                .stillPage()
             case .track:
                 List {
-                    ForEach(results.tracks) { track in
+                    TrackRows(tracks: results.tracks) { _, track in
                         TrackRow(track: track, showsArtwork: true, showsAlbum: true)
-                            .trackRowInsets()
+                            .clearsPanel(.listRow)
                     }
                 }
                 .trackListStyle()

@@ -1,14 +1,14 @@
 import Foundation
 
-struct Lyrics: Sendable {
-    struct Line: Sendable {
+public struct Lyrics: Sendable {
+    public struct Line: Sendable, Equatable {
         var timestamp: String
-        var milliseconds: Int
-        var text: String
+        public var milliseconds: Int
+        public var text: String
     }
 
-    var unsynced: String?
-    var lines: [Line]
+    public var unsynced: String?
+    public var lines: [Line]
 
     /// Every entry, in order; blank lines borrow the timestamp of the next timed line.
     var lrc: String {

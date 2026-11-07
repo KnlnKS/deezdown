@@ -3,7 +3,13 @@ import SwiftUI
 
 @main
 struct DeezDownApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        PlaybackKeys.install(for: model.player)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +27,7 @@ struct DeezDownApp: App {
                     .keyboardShortcut("f", modifiers: .command)
             }
             SidebarCommands()
+            PlaybackCommands(model: model)
             DownloadCommands(model: model)
             CommandGroup(replacing: .help) {
                 Link("Deezer", destination: URL(string: "https://www.deezer.com")!)

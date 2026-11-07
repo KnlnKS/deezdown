@@ -8,7 +8,7 @@ struct ArtistScreen: View {
     @State private var tab: ArtistTab = .all
 
     var body: some View {
-        Fetched("artist-\(id)") { try await $0.artist(id: id) } content: { detail in
+        Fetched(.artist(id)) { detail in
             ScreenScroll {
                 header(detail)
 
@@ -19,7 +19,7 @@ struct ArtistScreen: View {
                         }
                     }
                     VStack(spacing: 0) {
-                        ForEach(Array(detail.topTracks.prefix(10).enumerated()), id: \.element.id) { index, track in
+                        TrackRows(tracks: detail.topTracks, limit: 10) { index, track in
                             TrackRow(track: track, index: index + 1, showsAlbum: true)
                                 .padding(.vertical, 3)
                                 .padding(.horizontal, 12)
@@ -64,7 +64,7 @@ struct ArtistScreen: View {
 
     private func header(_ detail: ArtistDetail) -> some View {
         DetailHeader(
-            picture: detail.summary.picture, kind: "Artist", title: detail.summary.name,
+            tracks: detail.topTracks, picture: detail.summary.picture, kind: "Artist", title: detail.summary.name,
             link: .artist(id, tab: tab), download: "Download \(tab.title)"
         ) {
             Text("\(detail.summary.fans.formatted()) fans • \(detail.albums[.all].count) releases")

@@ -12,7 +12,7 @@ struct DownloadsScreen: View {
                 } description: {
                     Text("Download anything you browse, or paste a Deezer link into the search bar.")
                 }
-                .blendsWithToolbar()
+                .stillPage()
             } else {
                 DownloadList()
             }

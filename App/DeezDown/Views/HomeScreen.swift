@@ -5,7 +5,7 @@ struct HomeScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Fetched("home", refreshable: true) { try await $0.home() } content: { feed in
+        Fetched(Resource(key: "home") { try await $0.home() }, refreshable: true) { feed in
             ScreenScroll {
                 greeting
                 CardShelf("Last Streamed by You", items: feed.history) { MediaCard($0) }

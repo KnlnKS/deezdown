@@ -26,6 +26,8 @@ final class StripeDecryptor {
     /// Bytes short of a whole group, waiting for the next chunk.
     private var pending: [UInt8] = []
     private var sawFirstBytes = false
+    /// The zeros dropped from the front of the stream.
+    private(set) var skipped = 0
 
     init(trackID: String) throws {
         let key = StripeCrypto.blowfishKey(trackID: trackID)
@@ -89,7 +91,8 @@ final class StripeDecryptor {
         guard !sawFirstBytes, !bytes.isEmpty else { return try emit(bytes) }
         sawFirstBytes = true
         if bytes[0] != 0 || (bytes.count >= 8 && bytes[4..<8].elementsEqual("ftyp".utf8)) { return try emit(bytes) }
-        guard let start = bytes.firstIndex(where: { $0 != 0 }) else { return }
-        try emit(UnsafeRawBufferPointer(rebasing: bytes[start...]))
+        skipped = bytes.firstIndex { $0 != 0 } ?? bytes.count
+        guard skipped < bytes.count else { return }
+        try emit(UnsafeRawBufferPointer(rebasing: bytes[skipped...]))
     }
 }

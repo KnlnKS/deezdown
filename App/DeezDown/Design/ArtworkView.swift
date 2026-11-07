@@ -64,9 +64,11 @@ private struct ArtworkContent<Outline: InsettableShape>: View {
     var requestedSize: Int
     var placeholderSize: CGFloat
 
-    @State private var image: NSImage?
+    /// Kept with the picture it's of, so a view whose picture changes never shows the last one's.
+    @State private var loaded: (picture: Artwork, image: NSImage?)?
 
     var body: some View {
+        let image = loaded?.picture == picture ? loaded?.image : nil
         shape.fill(Color.sunken)
             .aspectRatio(1, contentMode: .fit)
             .overlay {
@@ -85,7 +87,8 @@ private struct ArtworkContent<Outline: InsettableShape>: View {
             .overlay { shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 1) }
             .animation(Motion.quick, value: image != nil)
             .task(id: picture) {
-                image = await ArtworkLoader.shared.image(for: picture, size: requestedSize)
+                let image = await ArtworkLoader.shared.image(for: picture, size: requestedSize)
+                if !Task.isCancelled { loaded = (picture, image) }
             }
     }
 }

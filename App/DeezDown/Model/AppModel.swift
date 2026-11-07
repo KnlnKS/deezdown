@@ -1,13 +1,6 @@
 import DeezDownKit
 import SwiftUI
 
-struct Toast: Identifiable {
-    enum Kind { case info, success, failure }
-    let id = UUID()
-    var message: String
-    var kind: Kind = .info
-}
-
 /// What the sidebar, menus and toolbar show about the queue. Progress changes the queue many
 /// times a second but this rarely, so views that need only this don't redraw on every tick.
 struct QueueSummary: Equatable {
@@ -48,7 +41,7 @@ final class AppModel {
     /// A menu command on its way to the window that can act on it. The id makes pressing
     /// the same shortcut twice two separate events.
     struct Command: Equatable {
-        enum Kind { case findInSearch, showDownloads }
+        enum Kind: Equatable { case findInSearch, showDownloads, toggle(Navigator.Panel) }
         var kind: Kind
         var id = UUID()
     }
@@ -62,12 +55,14 @@ final class AppModel {
         }
     }
     private(set) var summary = QueueSummary()
-    var toast: Toast?
     private(set) var isRestoring = true
 
-    let session = DeezerSession()
-    let player = PreviewPlayer()
-    let cache = LibraryCache()
+    let session: DeezerSession
+    let library: DeezerLibrary
+    let toasts: Toasts
+    let player: Player
+    let lyrics: NowPlayingLyrics
+    let cache: LibraryCache
 
     private let paths = AppPaths()
     private let credentials: CredentialStore
@@ -75,11 +70,24 @@ final class AppModel {
     private var engine: DownloadEngine?
     private var queueObserver: Task<Void, Never>?
     private var settingsWrite: Task<Void, Never>?
+    private let nowPlaying: NowPlaying
 
     init() {
         credentials = CredentialStore(paths: paths)
         settingsStore = SettingsStore(paths: paths)
-        settings = settingsStore.load()
+        let settings = settingsStore.load()
+        let session = DeezerSession()
+        let toasts = Toasts()
+        let library = DeezerLibrary(session: session)
+        let player = Player(session: session, settings: settings, toasts: toasts)
+        self.settings = settings
+        self.session = session
+        self.toasts = toasts
+        self.library = library
+        self.player = player
+        cache = LibraryCache(library: library)
+        lyrics = NowPlayingLyrics(player: player, library: library)
+        nowPlaying = NowPlaying(player: player)
         // Here rather than when a window appears: a window reopened from the Dock would sign in
         // again and start a second engine on the same queue.
         Task {
@@ -88,19 +96,21 @@ final class AppModel {
         }
     }
 
-    var library: DeezerLibrary { DeezerLibrary(session: session) }
     var user: DeezerUser? { signInState.user }
     var isSignedIn: Bool { user != nil }
 
     // MARK: - Session
 
+    /// Signed in only once the engine is up, so whoever is signed in can download, and signing
+    /// out can't come between the two and leave an engine running.
     func signIn(arl: String, remember: Bool = true) async {
+        guard !isSignedIn, signInState != .signingIn else { return }
         signInState = .signingIn
         do {
             let user = try await session.login(arl: arl)
             if remember { try? await credentials.save(arl: arl) }
-            signInState = .signedIn(user)
             await startEngine()
+            signInState = .signedIn(user)
         } catch {
             signInState = .failed(error.localizedDescription)
         }
@@ -112,12 +122,13 @@ final class AppModel {
         if let engine { Task { await engine.cancel() } }
         engine = nil
         queue = []
+        player.queue.clear()
         cache.invalidate()
         signInState = .signedOut
         Task { await session.logout() }
         Task {
             do { try await credentials.clear() } catch {
-                show(Toast(message: "Couldn't forget the sign-in: \(error.localizedDescription)", kind: .failure))
+                toasts.show("Couldn't forget the sign-in: \(error.localizedDescription)", .failure)
             }
         }
     }
@@ -125,7 +136,6 @@ final class AppModel {
     private func startEngine() async {
         let engine = await DownloadEngine(session: session, settings: settings, queueDirectory: paths.queueDirectory)
         self.engine = engine
-        queueObserver?.cancel()
         queueObserver = Task { [weak self] in
             for await snapshot in await engine.events() {
                 guard !Task.isCancelled else { return }
@@ -141,6 +151,7 @@ final class AppModel {
     /// bindings: clearing a field to retype it would otherwise refill it mid-word.
     var settings: DownloadSettings {
         didSet {
+            player.settings = settings
             settingsWrite?.cancel()
             settingsWrite = Task { [settingsStore, engine, settings] in
                 try? await Task.sleep(for: .milliseconds(400))
@@ -153,28 +164,45 @@ final class AppModel {
 
     func resetSettings() {
         settings = DownloadSettings()
-        show(Toast(message: "Settings reset to defaults", kind: .success))
+        toasts.show("Settings reset to defaults", .success)
     }
 
-    // MARK: - Queue
+    // MARK: - Playback
+
+    /// Plays an album, a playlist or an artist's top tracks, or queues them.
+    func play(_ route: Route, _ placement: PlayQueue.Placement) async {
+        do {
+            try await player.place(placement) {
+                switch route {
+                case .album(let id): try await cache.load(.album(id)).tracks
+                case .playlist(let id): try await cache.load(.playlist(id)).tracks
+                case .artist(let id): try await cache.load(.artist(id)).topTracks
+                }
+            }
+        } catch {
+            toasts.show(error.localizedDescription, .failure)
+        }
+    }
+
+    // MARK: - Downloads
 
     /// A selection is queued in one go: one round trip, and one message rather than one
     /// per track.
     func enqueue(_ links: [DeezerLink]) async {
         guard !links.isEmpty else { return }
         guard let engine else {
-            show(Toast(message: "Sign in to download", kind: .failure))
+            toasts.show("Sign in to download", .failure)
             return
         }
         do {
             let added = try await engine.enqueue(links)
             if added.isEmpty {
-                show(Toast(message: "Already in the queue"))
+                toasts.show("Already in the queue")
             } else {
-                show(Toast(message: "Added \(added.count == 1 ? "1 item" : "\(added.count) items")", kind: .success))
+                toasts.show("Added \(added.count == 1 ? "1 item" : "\(added.count) items")", .success)
             }
         } catch {
-            show(Toast(message: error.localizedDescription, kind: .failure))
+            toasts.show(error.localizedDescription, .failure)
         }
     }
 
@@ -187,7 +215,7 @@ final class AppModel {
             return error.localizedDescription
         }
         if let failure = failures.first {
-            show(Toast(message: failures.count == 1 ? failure : "\(failures.count) links weren't recognized", kind: .failure))
+            toasts.show(failures.count == 1 ? failure : "\(failures.count) links weren't recognized", .failure)
         }
     }
 
@@ -205,15 +233,5 @@ final class AppModel {
 
     func send(_ command: Command.Kind) {
         self.command = Command(kind: command)
-    }
-
-    // MARK: - Feedback
-
-    func show(_ toast: Toast) {
-        self.toast = toast
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            if self.toast?.id == toast.id { self.toast = nil }
-        }
     }
 }

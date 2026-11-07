@@ -10,6 +10,7 @@ struct TrackRow: View {
     var showsAlbum = false
     var showsArtist = true
 
+    @Environment(\.playContext) private var context
     @State private var hovering = false
 
     var body: some View {
@@ -18,6 +19,7 @@ struct TrackRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(track.title)
+                        .foregroundStyle(isCurrent ? Color.brand : .primary)
                         .lineLimit(1)
                     if track.explicit { ExplicitBadge() }
                 }
@@ -60,7 +62,7 @@ struct TrackRow: View {
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .animation(Motion.quick, value: hovering)
-        .downloadContextMenu(track.link, track: track)
+        .mediaContextMenu(.track(track))
     }
 
     /// Both states occupy the same fixed box, so hovering can't reflow the rows below.
@@ -69,7 +71,7 @@ struct TrackRow: View {
         if showsArtwork {
             ZStack {
                 ArtworkView(picture: track.cover, side: 36, corner: 6)
-                previewOverlay(size: 36)
+                playButton(size: 36)
             }
             .frame(width: 36, height: 36)
         } else {
@@ -77,49 +79,69 @@ struct TrackRow: View {
                 Text(index.map(String.init) ?? "—")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .opacity(hovering || isPlaying ? 0 : 1)
-                previewOverlay(size: 24)
-                    .opacity(hovering || isPlaying ? 1 : 0)
+                    .opacity(hovering || isCurrent ? 0 : 1)
+                playButton(size: 24)
+                    .opacity(hovering || isCurrent ? 1 : 0)
             }
             .frame(width: 28, height: 24)
         }
     }
 
-    private var isPlaying: Bool { model.player.isPlaying(track.id) }
+    private var player: Player { model.player }
+    private var isCurrent: Bool { player.isCurrent(track) }
+    /// Only the current row asks whether it's playing, so pausing redraws that row alone.
+    private var isPlaying: Bool { isCurrent && player.isPlaying }
 
-    @ViewBuilder
-    private func previewOverlay(size: CGFloat) -> some View {
-        if track.previewURL != nil {
-            Button {
-                model.player.toggle(track)
-            } label: {
-                ZStack {
-                    if showsArtwork {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(.black.opacity(hovering || isPlaying ? 0.45 : 0))
-                    }
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: size * 0.36))
-                        .foregroundStyle(showsArtwork ? .white : Color.brand)
-                        .opacity(showsArtwork ? (hovering || isPlaying ? 1 : 0) : 1)
-                }
+    private var symbol: String {
+        if hovering || !isCurrent { return isPlaying ? "pause.fill" : "play.fill" }
+        return isPlaying ? "speaker.wave.2.fill" : "speaker.fill"
+    }
+
+    private func playButton(size: CGFloat) -> some View {
+        Button {
+            if isCurrent {
+                player.togglePlayback()
+            } else if let start = context.firstIndex(where: { $0.id == track.id }) {
+                player.place(context, .now, from: start)
+            } else {
+                player.place([track], .now)
             }
-            .pressable()
-            .frame(width: size, height: size)
-            .help(isPlaying ? "Stop preview" : "Play a 30 second preview")
+        } label: {
+            ZStack {
+                if showsArtwork {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(.black.opacity(hovering || isCurrent ? 0.45 : 0))
+                }
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.36))
+                    .foregroundStyle(showsArtwork ? .white : Color.brand)
+                    .opacity(showsArtwork ? (hovering || isCurrent ? 1 : 0) : 1)
+            }
         }
+        .pressable()
+        .frame(width: size, height: size)
+        .help(isPlaying ? "Pause" : "Play")
+    }
+}
+
+extension EnvironmentValues {
+    /// The tracks a row plays on into: the list it sits in.
+    @Entry var playContext: [TrackSummary] = []
+}
+
+/// Rows for the first `limit` of `tracks`, each playing on into all of them.
+struct TrackRows<Row: View>: View {
+    var tracks: [TrackSummary]
+    var limit = Int.max
+    @ViewBuilder var row: (_ index: Int, _ track: TrackSummary) -> Row
+
+    var body: some View {
+        ForEach(tracks.prefix(limit).enumerated(), id: \.element.id) { row($0, $1) }
+            .environment(\.playContext, tracks)
     }
 }
 
 extension View {
-    /// Lines a list row up with the gutter every scrolling screen uses; the inset list style
-    /// supplies the rest.
-    func trackRowInsets() -> some View {
-        listRowInsets(
-            EdgeInsets(top: 0, leading: Metrics.listGutter, bottom: 0, trailing: Metrics.listGutter)
-        )
-    }
-
     /// A list draws the table's grey under its rows; the page's own ground shows instead.
     func trackListStyle() -> some View {
         listStyle(.inset).scrollContentBackground(.hidden)
@@ -137,17 +159,19 @@ struct TrackList<Header: View, Rows: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             List(selection: $selection) {
-                Section {
-                    rows().trackRowInsets()
-                } header: {
+                Group {
+                    // A row rather than a section header, which the table backs with a band of grey.
                     header()
-                        .padding(.horizontal, Metrics.listGutter)
                         .padding(.vertical, 18)
-                        .textCase(nil)
-                        .foregroundStyle(.primary)
+                        .listRowSeparator(.hidden)
+                        .selectionDisabled()
+                    rows()
                 }
+                .clearsPanel(.listRow)
             }
             .trackListStyle()
+            .environment(\.playContext, tracks)
+            .onExitCommand { selection = [] }
             SelectionFooter(tracks: tracks, selection: selection)
         }
         .animation(Motion.standard, value: selection.isEmpty)
@@ -159,6 +183,8 @@ private struct SelectionFooter: View {
     var tracks: [TrackSummary]
     var selection: Set<TrackSummary.ID>
 
+    private var chosen: [TrackSummary] { tracks.filter { selection.contains($0.id) } }
+
     var body: some View {
         if !selection.isEmpty {
             HStack {
@@ -166,14 +192,14 @@ private struct SelectionFooter: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Download Selection") {
-                    let chosen = tracks.filter { selection.contains($0.id) }
-                    Task { await model.enqueue(chosen.map(\.link)) }
-                }
-                .buttonStyle(.borderedProminent)
+                Button("Play Next") { model.player.place(chosen, .next) }
+                Button("Add to Queue") { model.player.place(chosen, .last) }
+                Button("Download Selection") { Task { await model.enqueue(chosen.map(\.link)) } }
+                    .buttonStyle(.borderedProminent)
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.vertical, 10)
+            .clearsPanel(.fixed)
             .background(.bar)
             .overlay(alignment: .top) { Divider() }
             .transition(.move(edge: .bottom).combined(with: .opacity))

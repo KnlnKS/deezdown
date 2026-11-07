@@ -77,6 +77,21 @@ final class LiveEngine {
         #expect(item.completedTracks == 14)
     }
 
+    @Test func `an album paused and resumed while it finishes isn't downloaded again`() async throws {
+        settings.maxBitrate = .mp3_128
+        settings.executeCommand = "sleep 2"
+        let engine = try await engine()
+        try await engine.enqueue([.album("302127")])
+        for await queue in await engine.events() {
+            if let item = queue.first, item.totalTracks > 0, item.completedTracks == item.totalTracks { break }
+        }
+        await engine.pause()
+        await engine.resume()
+        let item = try #require(await drain(engine).first)
+        #expect(item.status == .completed)
+        #expect(item.completedTracks == 14)
+    }
+
     @Test func `the queue survives a restart`() async throws {
         let engine = try await engine()
         try await engine.enqueue([.album("302127")])

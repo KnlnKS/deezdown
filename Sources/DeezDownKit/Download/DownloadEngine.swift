@@ -13,6 +13,12 @@ public actor DownloadEngine {
         /// its run gone knows it has been handed on.
         var run = 0
         var work: Work?
+
+        /// What a resume returns the entry to: its turn in the queue, or the stage its run has reached.
+        var resumedStatus: QueueStatus {
+            if run == 0 { return .queued }
+            return work == nil ? .resolving : .downloading
+        }
     }
 
     /// An entry while it downloads.
@@ -102,6 +108,7 @@ public actor DownloadEngine {
         settings = newValue
         settings.repair()
         builder = PathBuilder(settings: settings)
+        pump()
     }
 
     // MARK: - Queueing
@@ -230,7 +237,7 @@ public actor DownloadEngine {
     public func resume(_ ids: [String]? = nil) {
         let paused = indices(ids, where: \.canResume)
         guard !paused.isEmpty else { return }
-        for index in paused { entries[index].item.status = entries[index].work == nil ? .queued : .downloading }
+        for index in paused { entries[index].item.status = entries[index].resumedStatus }
         persist(paused)
         publish()
         pump()
@@ -276,6 +283,7 @@ public actor DownloadEngine {
     }
 
     private func startWorkersIfNeeded() {
+        guard activeWorkers < settings.queueConcurrency else { return }
         let wanted = min(settings.queueConcurrency, activeWorkers + ready)
         while activeWorkers < wanted {
             activeWorkers += 1
@@ -283,8 +291,13 @@ public actor DownloadEngine {
         }
     }
 
+    /// Each job taken lets the director look further ahead, and a change in concurrency take
+    /// effect, without waiting for the entry to run dry.
     private func runWorker() async {
-        while let job = nextJob() { await perform(job) }
+        while activeWorkers <= settings.queueConcurrency, let job = nextJob() {
+            pump()
+            await perform(job)
+        }
         activeWorkers -= 1
         pump()
     }
@@ -464,7 +477,9 @@ public actor DownloadEngine {
             case .failure(let error):
                 tagging.cancel()
                 // Only a pause cancels a transfer whose run is still current; the track waits for resume.
+                // A tick that landed after a quick resume would otherwise count it as part done.
                 if error is CancellationError {
+                    entries[index].work?.inFlight.removeAll { $0.track == job.track }
                     entries[index].work?.pending.append(job.track)
                     return
                 }
@@ -581,13 +596,13 @@ public actor DownloadEngine {
     // MARK: - Completion
 
     /// An entry is done once every track is, paused or not: pausing holds back tracks that
-    /// have not started, and there are none left. Taking the work first means a second
-    /// caller finds nothing to finish, so extras are written once. The run lasts until the
-    /// extras are written, so an entry cancelled meanwhile is not marked complete.
+    /// have not started, and there are none left. Nothing settles after the last track, so one
+    /// call alone gets past the guard and extras are written once. The run and its work last
+    /// until they are, so an entry cancelled meanwhile is not marked complete, and one paused
+    /// and resumed meanwhile goes back to finishing rather than to the queue.
     private func finishIfDone(_ index: Int) async {
         guard let done = entries[index].work, done.remaining <= 0 else { return }
         let run = entries[index].run
-        entries[index].work = nil
         for track in done.tracks { track.album?.cancel() }
         await done.extras.write(
             for: entries[index].item, from: done.collection, context: done.context, builder: builder,
@@ -596,6 +611,7 @@ public actor DownloadEngine {
 
         guard let index = current(run) else { return }
         entries[index].run = 0
+        entries[index].work = nil
         let item = entries[index].item
         entries[index].item.status = item.failedTracks == 0 ? .completed : (item.completedTracks == 0 ? .failed : .withErrors)
         entries[index].item.progress = 1

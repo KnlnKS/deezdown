@@ -5,26 +5,26 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     @State private var navigator = Navigator()
-    @State private var findRequest: UUID?
+    @FocusState private var searching: Bool
 
     var body: some View {
         Group {
             if model.isRestoring {
                 LoadingScreen()
             } else if !model.isSignedIn {
-                SignInScreen()
+                SignInScreen().overlay(alignment: .bottom) { ToastView() }
             } else {
                 browser
             }
         }
         .background(Color.canvas)
         .tint(.brand)
-        .overlay(alignment: .bottom) { ToastView() }
         .onChange(of: model.command) { _, command in
             guard let command, model.isSignedIn else { return }
             switch command.kind {
-            case .findInSearch: findRequest = command.id
+            case .findInSearch: searching = true
             case .showDownloads: navigator.show(.downloads)
+            case .toggle(let panel): navigator.toggle(panel)
             }
         }
     }
@@ -39,25 +39,25 @@ struct RootView: View {
                     .navigationDestination(for: Route.self) { page(screen(for: $0)) }
             }
         }
+        .overlay(alignment: .trailing) { SidePanel() }
+        .modifier(PanelEscape(navigator: navigator))
         .environment(navigator)
+        // Music's search: the system's glass field at the trailing end of the toolbar.
+        .searchable(
+            text: Binding(get: { navigator.query }, set: navigator.search), placement: .toolbar,
+            prompt: "Artists, albums, tracks, or a Deezer link"
+        )
+        .searchFocused($searching)
+        .onSubmit(of: .search, submitSearch)
         .toolbar(removing: .title)
         .toolbar {
-            // The stack's own back button would land after the search field, so this one
-            // stands in for it.
+            // The stack's own back button comes and goes; this one stays put, dimmed at the root.
             ToolbarItem(placement: .navigation) {
                 Button("Back", systemImage: "chevron.left") { navigator.path.removeLast() }
                     .disabled(navigator.path.isEmpty)
                     .keyboardShortcut("[")
                     .help("Back")
             }
-            ToolbarItem(placement: .navigation) {
-                SearchField(
-                    text: Binding(get: { navigator.query }, set: navigator.search),
-                    focusRequest: findRequest,
-                    onSubmit: submitSearch
-                )
-            }
-            .sharedBackgroundVisibility(.hidden)
         }
     }
 
@@ -81,11 +81,15 @@ struct RootView: View {
         }
     }
 
-    /// Every page in the stack carries the spacer that pushes its actions to the trailing edge,
-    /// since on the split view a shared one is dropped.
+    /// Every page in the stack carries the player, which the stack itself won't show, and the
+    /// toasts above it. The page fills the column, so the player sits at its foot even under
+    /// content that's shorter.
     private func page(_ screen: some View) -> some View {
         screen
-            .toolbar { ToolbarSpacer(.flexible) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clearsPanel(.scrollContent)
+            .overlay(alignment: .bottom) { ToastView().clearsPanel(.fixed) }
+            .safeAreaBar(edge: .bottom) { NowPlayingBar().clearsPanel(.fixed) }
             .navigationBarBackButtonHidden()
     }
 

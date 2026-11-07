@@ -11,9 +11,13 @@ enum SidebarSection: String {
 /// (which can't hold a NavigationLink) all move it the same way.
 @Observable
 final class Navigator {
+    enum Panel { case queue, lyrics }
+
     private(set) var section: SidebarSection? = .home
     private(set) var query = ""
     var path = NavigationPath()
+    /// What the pane over the trailing edge of the page shows, if anything.
+    var panel: Panel?
 
     func show(_ section: SidebarSection?) {
         self.section = section
@@ -31,6 +35,8 @@ final class Navigator {
     }
 
     func open(_ route: Route) { path.append(route) }
+
+    func toggle(_ panel: Panel) { self.panel = self.panel == panel ? nil : panel }
 }
 
 extension EnvironmentValues {
@@ -43,12 +49,11 @@ enum Route: Hashable {
     case artist(String)
     case playlist(String)
 
-    init?(link: DeezerLink) {
-        switch link {
-        case .album(let id): self = .album(id)
-        case .artist(let id, _): self = .artist(id)
-        case .playlist(let id): self = .playlist(id)
-        case .track, .artistTop: return nil
+    var link: DeezerLink {
+        switch self {
+        case .album(let id): .album(id)
+        case .artist(let id): .artist(id, tab: .all)
+        case .playlist(let id): .playlist(id)
         }
     }
 }

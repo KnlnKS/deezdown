@@ -5,7 +5,7 @@ struct AlbumScreen: View {
     var id: String
 
     var body: some View {
-        Fetched("album-\(id)") { try await $0.album(id: id) } content: { detail in
+        Fetched(.album(id)) { detail in
             TrackList(tracks: detail.tracks) {
                 ForEach(rows(detail)) { row in
                     switch row.kind {
@@ -50,7 +50,7 @@ struct AlbumScreen: View {
 
     private func header(_ detail: AlbumDetail) -> some View {
         DetailHeader(
-            picture: detail.summary.cover, kind: detail.summary.recordType.displayName,
+            tracks: detail.tracks, picture: detail.summary.cover, kind: detail.summary.recordType.displayName,
             title: detail.summary.title, explicit: detail.summary.explicit,
             link: detail.summary.link, download: "Download Album"
         ) {

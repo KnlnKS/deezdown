@@ -28,6 +28,14 @@ public struct DeezerLibrary: Sendable {
 
     // MARK: - Detail
 
+    /// Nil when Deezer has none for the track, which it answers with an error of its own.
+    public func lyrics(trackID: String) async throws -> Lyrics? {
+        let results: JSON
+        do { results = try await session.lyrics(trackID: trackID) } catch DeezerError.gateway { return nil }
+        let lyrics = Lyrics(results: results)
+        return lyrics.lines.isEmpty && (lyrics.unsynced ?? "").isEmpty ? nil : lyrics
+    }
+
     public func album(id: String) async throws -> AlbumDetail {
         async let pageTask = session.albumPage(id: id)
         async let entriesTask = session.albumTracks(id: id)

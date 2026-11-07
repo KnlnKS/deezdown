@@ -5,7 +5,7 @@ struct PlaylistScreen: View {
     var id: String
 
     var body: some View {
-        Fetched("playlist-\(id)") { try await $0.playlist(id: id) } content: { detail in
+        Fetched(.playlist(id)) { detail in
             TrackList(tracks: detail.tracks) {
                 ForEach(detail.tracks) { track in
                     TrackRow(track: track, showsArtwork: true, showsAlbum: true).tag(track.id)
@@ -19,7 +19,7 @@ struct PlaylistScreen: View {
 
     private func header(_ detail: PlaylistDetail) -> some View {
         DetailHeader(
-            picture: detail.summary.picture, kind: "Playlist", title: detail.summary.title,
+            tracks: detail.tracks, picture: detail.summary.picture, kind: "Playlist", title: detail.summary.title,
             link: detail.summary.link, download: "Download Playlist"
         ) {
             if !detail.summary.description.isEmpty {

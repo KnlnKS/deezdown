@@ -2,28 +2,22 @@ import DeezDownKit
 import SwiftUI
 
 /// Sits on the artwork, so it needs its own ground to stay legible over any cover.
-struct CardDownloadButton: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var link: DeezerLink
-    var isVisible: Bool
+struct CardButton: View {
+    var title: String
+    var symbol: String
+    var action: () -> Void
 
     var body: some View {
-        Button {
-            Task { await model.enqueue([link]) }
-        } label: {
-            Image(systemName: "arrow.down")
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                .background(Color.brand, in: Circle())
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+                .glassEffect(.regular.tint(.brand).interactive(), in: .circle)
         }
         .pressable()
-        .opacity(isVisible ? 1 : 0)
-        .scaleEffect(isVisible || reduceMotion ? 1 : 0.6)
-        .help("Download")
-        .accessibilityLabel("Download")
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
@@ -38,26 +32,49 @@ struct CopyLinkButton: View {
     }
 }
 
-struct DownloadContextMenu: ViewModifier {
+/// What every menu on music offers. Tracks are played as they are; a page, once its tracks are in.
+struct MediaMenu: View {
+    enum Subject {
+        case tracks([TrackSummary])
+        case page(Route)
+
+        static func track(_ track: TrackSummary) -> Self { .tracks([track]) }
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator: Navigator?
     @Environment(\.currentRoute) private var currentRoute
-    var link: DeezerLink
-    var track: TrackSummary?
+    var subject: Subject
 
-    func body(content: Content) -> some View {
-        content.contextMenu {
-            Button("Download") { Task { await model.enqueue([link]) } }
-            if let track {
-                Divider()
-                destination("Go to Artist", .artist(track.artistID))
-                destination("Go to Album", .album(track.albumID))
-            }
+    var body: some View {
+        if case .page = subject { Button("Play") { play(.now) } }
+        Button("Play Next") { play(.next) }
+        Button("Add to Queue") { play(.last) }
+        Divider()
+        Button("Download") { Task { await model.enqueue(links) } }
+        if case .tracks(let tracks) = subject, tracks.count == 1 {
             Divider()
-            if let url = link.webURL {
-                CopyLinkButton(url: url)
-                Button("Open in Deezer") { NSWorkspace.shared.open(url) }
-            }
+            destination("Go to Artist", .artist(tracks[0].artistID))
+            destination("Go to Album", .album(tracks[0].albumID))
+        }
+        if links.count == 1, let url = links[0].webURL {
+            Divider()
+            CopyLinkButton(url: url)
+            Button("Open in Deezer") { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    private var links: [DeezerLink] {
+        switch subject {
+        case .tracks(let tracks): tracks.map(\.link)
+        case .page(let route): [route.link]
+        }
+    }
+
+    private func play(_ placement: PlayQueue.Placement) {
+        switch subject {
+        case .tracks(let tracks): model.player.place(tracks, placement)
+        case .page(let route): Task { await model.play(route, placement) }
         }
     }
 
@@ -71,8 +88,8 @@ struct DownloadContextMenu: ViewModifier {
 }
 
 extension View {
-    func downloadContextMenu(_ link: DeezerLink, track: TrackSummary? = nil) -> some View {
-        modifier(DownloadContextMenu(link: link, track: track))
+    func mediaContextMenu(_ subject: MediaMenu.Subject) -> some View {
+        contextMenu { MediaMenu(subject: subject) }
     }
 }
 
@@ -117,28 +134,36 @@ struct SectionHeader<Trailing: View>: View {
 /// A card is a link to whatever it shows, so it carries its own navigation rather than
 /// making every grid wrap it.
 struct MediaCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var picture: Artwork
     var title: String
     var subtitle: String
-    var link: DeezerLink
+    var route: Route
 
     @State private var hovering = false
 
     var body: some View {
-        if let route = Route(link: link) {
-            NavigationLink(value: route) { card }
-                .buttonStyle(.plain)
-        } else {
-            card
-        }
+        NavigationLink(value: route) { card }
+            .buttonStyle(.plain)
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
                 FillingArtworkView(picture: picture)
-                CardDownloadButton(link: link, isVisible: hovering)
+                // Made only while hovered: a grid's worth of glass kept hidden would weigh on every
+                // layout pass, a live resize included.
+                if hovering {
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            CardButton(title: "Play", symbol: "play.fill", action: play)
+                            CardButton(title: "Download", symbol: "arrow.down", action: download)
+                        }
+                    }
                     .padding(10)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
+                }
             }
 
             VStack(alignment: .leading, spacing: 1) {
@@ -150,29 +175,34 @@ struct MediaCard: View {
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .animation(Motion.momentum, value: hovering)
-        .downloadContextMenu(link)
+        .mediaContextMenu(.page(route))
+        .accessibilityAction(named: "Play", play)
+        .accessibilityAction(named: "Download", download)
     }
+
+    private func play() { Task { await model.play(route, .now) } }
+    private func download() { Task { await model.enqueue([route.link]) } }
 }
 
 extension MediaCard {
     init(_ album: AlbumSummary, subtitle: String? = nil) {
         self.init(
             picture: album.cover, title: album.title,
-            subtitle: subtitle ?? album.artist, link: album.link
+            subtitle: subtitle ?? album.artist, route: .album(album.id)
         )
     }
 
     init(_ artist: ArtistSummary) {
         self.init(
             picture: artist.picture, title: artist.name,
-            subtitle: "\(artist.fans.formatted()) fans", link: artist.link
+            subtitle: "\(artist.fans.formatted()) fans", route: .artist(artist.id)
         )
     }
 
     init(_ playlist: PlaylistSummary, title: String? = nil, subtitle: String? = nil) {
         self.init(
             picture: playlist.picture, title: title ?? playlist.title,
-            subtitle: subtitle ?? playlist.trackCount.tracksLabel, link: playlist.link
+            subtitle: subtitle ?? playlist.trackCount.tracksLabel, route: .playlist(playlist.id)
         )
     }
 }
@@ -184,20 +214,18 @@ struct ToastView: View {
     var body: some View {
         // The animation sits outside the condition so the toast's arrival and exit animate too.
         ZStack {
-            if let toast = model.toast {
+            if let toast = model.toasts.current {
                 Label(toast.message, systemImage: symbol(toast.kind))
                     .font(.callout)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
                     .foregroundStyle(tint(toast.kind))
-                    .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                    .glassEffect(.regular, in: .capsule)
                     .padding(.bottom, 22)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(Motion.momentum, value: model.toast?.id)
+        .animation(Motion.momentum, value: model.toasts.current?.id)
     }
 
     private func symbol(_ kind: Toast.Kind) -> String {
@@ -243,9 +271,11 @@ struct PillButton: View {
     }
 }
 
-/// The top of an album, artist or playlist page: its artwork, what it is, and a way to download it.
+/// The top of an album, artist or playlist page: its artwork, what it is, and ways to play and
+/// download it.
 struct DetailHeader<Details: View>: View {
     @Environment(AppModel.self) private var model
+    var tracks: [TrackSummary]
     var picture: Artwork
     var kind: String
     var title: String
@@ -282,11 +312,15 @@ struct DetailHeader<Details: View>: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
-                Button(download, systemImage: "arrow.down.circle.fill") { Task { await model.enqueue([link]) } }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .fixedSize()
-                    .padding(.top, 8)
+                HStack {
+                    Button("Play", systemImage: "play.fill") { model.player.place(tracks, .now) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(tracks.isEmpty)
+                    Button(download, systemImage: "arrow.down.circle") { Task { await model.enqueue([link]) } }
+                }
+                .controlSize(.large)
+                .fixedSize()
+                .padding(.top, 8)
             }
             Spacer(minLength: 0)
         }
@@ -345,15 +379,17 @@ struct TabbedPage<Value: Hashable, Content: View>: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .blendsWithToolbar()
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }
 
 extension View {
-    /// The toolbar puts up its own background unless a scroll view sits right under it, so a
-    /// page whose top stays put drops it to match the pages that scroll.
-    func blendsWithToolbar() -> some View {
-        toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+    /// A page, or a placeholder standing in for one, that doesn't scroll. The toolbar puts up its
+    /// own background unless a scroll view sits right under it, so this drops it to match the
+    /// pages that scroll; and as only scroll content is margined clear of the side panel, this
+    /// keeps clear of it itself.
+    func stillPage() -> some View {
+        toolbarBackgroundVisibility(.hidden, for: .windowToolbar).clearsPanel(.fixed)
     }
 
     func raisedCard() -> some View {
