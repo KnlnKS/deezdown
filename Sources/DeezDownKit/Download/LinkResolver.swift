@@ -48,7 +48,7 @@ struct LinkResolver: Sendable {
         guard gateway["SNG_ID"].stringValue != nil else { throw DownloadFailure(.notOnDeezer) }
 
         let albumID = gateway["ALB_ID"].stringValue ?? "0"
-        let album = albumID == "0" ? nil : try? await session.enrichedAlbum(id: albumID)
+        let album = albumID == "0" ? nil : try? await session.enrichedAlbum(id: albumID).album
         let track = Track(gateway: gateway, page: page, album: album)
 
         return ResolvedCollection(
@@ -62,10 +62,7 @@ struct LinkResolver: Sendable {
 
     private func resolveAlbum(_ rawID: String) async throws -> ResolvedCollection {
         let (id, publicData) = try await numericAlbumID(rawID)
-        async let albumTask = session.enrichedAlbum(id: id, publicData: publicData)
-        async let entriesTask = session.albumTracks(id: id)
-        var album = try await albumTask
-        let entries = try await entriesTask
+        var (album, entries) = try await session.enrichedAlbum(id: id, publicData: publicData)
         guard !entries.isEmpty else { throw DownloadFailure(.albumMissing) }
         if album.trackTotal == 0 { album.trackTotal = entries.count }
 

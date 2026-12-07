@@ -142,12 +142,19 @@ public enum ProfileTab: String, Sendable {
 
 extension DeezerSession {
     /// Genres, UPC and record type only exist on the public API; one call covers a whole album,
-    /// and none when the caller already has the album's public entry.
-    func enrichedAlbum(id: String, publicData known: JSON? = nil) async throws -> Album {
+    /// and none when the caller already has the album's public entry. The discs are counted from
+    /// the tracks, since the album's own record can claim one disc where they span several.
+    func enrichedAlbum(
+        id: String, publicData known: JSON? = nil
+    ) async throws -> (album: Album, entries: JSON.Elements) {
         async let publicTask = known == nil ? publicAPI("album/\(id)") : .null
+        async let entriesTask = albumTracks(id: id)
         let gateway = try await albumData(id: id)
         let fetched = try? await publicTask
-        return Album(gateway: gateway, publicData: known ?? fetched ?? .null)
+        var album = Album(gateway: gateway, publicData: known ?? fetched ?? .null)
+        let entries = try await entriesTask
+        album.discTotal = entries.lazy.compactMap { $0["DISK_NUMBER"].intValue }.max() ?? 1
+        return (album, entries)
     }
 
     /// BPM is per-track on the public API only, exactly as deemix fetches it.

@@ -83,7 +83,6 @@ extension Album {
             ?? CustomDate(deezerString: gateway["DIGITAL_RELEASE_DATE"].stringValue)
             ?? CustomDate(deezerString: publicData["release_date"].stringValue)
         trackTotal = gateway["NUMBER_TRACK"].intValue ?? publicData["nb_tracks"].intValue ?? 0
-        discTotal = gateway["NUMBER_DISK"].intValue ?? 1
         explicit = gateway.isExplicit("EXPLICIT_ALBUM_CONTENT") || (publicData["explicit_lyrics"].boolValue ?? false)
     }
 

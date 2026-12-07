@@ -54,8 +54,7 @@ public struct DeezerLibrary: Sendable {
                 .first { $0["ART_ID"].stringValue == summary.artistID }?["ART_PICTURE"].stringValue
                 ?? data["ART_PICTURE"].stringValue ?? "",
             label: data["LABEL_NAME"].stringValue ?? publicData?["label"].stringValue ?? "",
-            genres: publicData?["genres"]["data"].array.compactMap { $0["name"].stringValue } ?? [],
-            discTotal: data["NUMBER_DISK"].intValue ?? 1
+            genres: publicData?["genres"]["data"].array.compactMap { $0["name"].stringValue } ?? []
         )
     }
 

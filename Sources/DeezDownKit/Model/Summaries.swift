@@ -156,9 +156,10 @@ public struct AlbumDetail: Sendable, Equatable {
     public var artistPicture: String
     public var label: String
     public var genres: [String]
-    public var discTotal: Int
 
     public var duration: Int { tracks.reduce(0) { $0 + $1.duration } }
+    /// Counted from the tracks: Deezer's album record can claim one disc where they span several.
+    public var discTotal: Int { tracks.lazy.map(\.discNumber).max() ?? 1 }
 }
 
 public struct PlaylistDetail: Sendable, Equatable {

@@ -393,7 +393,7 @@ public actor DownloadEngine {
             let earlier = started.count >= width ? started[started.count - width] : nil
             let task = Task { [session] in
                 _ = await earlier?.value
-                return try? await session.enrichedAlbum(id: id)
+                return try? await session.enrichedAlbum(id: id).album
             }
             byID[id] = task
             started.append(task)

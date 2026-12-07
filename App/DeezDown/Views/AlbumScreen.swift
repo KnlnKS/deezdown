@@ -38,8 +38,9 @@ struct AlbumScreen: View {
     private func rows(_ detail: AlbumDetail) -> [Row] {
         var rows: [Row] = []
         var lastDisc = 0
+        let hasDiscs = detail.discTotal > 1
         for track in detail.tracks {
-            if detail.discTotal > 1, track.discNumber != lastDisc {
+            if hasDiscs, track.discNumber != lastDisc {
                 lastDisc = track.discNumber
                 rows.append(Row(id: "disc-\(lastDisc)", kind: .disc(lastDisc)))
             }
