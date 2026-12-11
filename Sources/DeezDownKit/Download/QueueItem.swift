@@ -32,11 +32,13 @@ public struct QueueItem: Sendable, Codable, Equatable, Identifiable {
     public var progress = 0.0
     public var issues: [TrackIssue] = []
     public var destination: URL?
+    /// Every artist link an album has been asked for under.
+    public var parents: Set<DeezerLink>
     var rootArtist: ArtistRef?
 
     init(
         link: DeezerLink, title: String, subtitle: String, cover: Artwork, format: TrackFormat,
-        totalTracks: Int = 0, rootArtist: ArtistRef? = nil
+        totalTracks: Int = 0, parents: Set<DeezerLink> = [], rootArtist: ArtistRef? = nil
     ) {
         id = Self.identifier(for: link, format: format)
         self.link = link
@@ -45,6 +47,7 @@ public struct QueueItem: Sendable, Codable, Equatable, Identifiable {
         self.cover = cover
         self.format = format
         self.totalTracks = totalTracks
+        self.parents = parents
         self.rootArtist = rootArtist
     }
 

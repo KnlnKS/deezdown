@@ -2,22 +2,18 @@ import DeezDownKit
 import SwiftUI
 
 /// Sits on the artwork, so it needs its own ground to stay legible over any cover.
-struct CardButton: View {
-    var title: String
-    var symbol: String
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
+struct CardLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label {
+            configuration.title
+        } icon: {
+            configuration.icon
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
                 .glassEffect(.regular.tint(.brand).interactive(), in: .circle)
         }
-        .pressable()
-        .help(title)
-        .accessibilityLabel(title)
+        .labelStyle(.iconOnly)
     }
 }
 
@@ -157,9 +153,11 @@ struct MediaCard: View {
                 if hovering {
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
-                            CardButton(title: "Play", symbol: "play.fill", action: play)
-                            CardButton(title: "Download", symbol: "arrow.down", action: download)
+                            Button("Play", systemImage: "play.fill", action: play).help("Play")
+                            DownloadButton(link: route.link, variant: .none)
                         }
+                        .labelStyle(CardLabelStyle())
+                        .pressable()
                     }
                     .padding(10)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
@@ -177,11 +175,10 @@ struct MediaCard: View {
         .animation(Motion.momentum, value: hovering)
         .mediaContextMenu(.page(route))
         .accessibilityAction(named: "Play", play)
-        .accessibilityAction(named: "Download", download)
+        .accessibilityAction(named: "Download") { model.download(route.link) }
     }
 
     private func play() { Task { await model.play(route, .now) } }
-    private func download() { Task { await model.enqueue([route.link]) } }
 }
 
 extension MediaCard {
@@ -258,16 +255,10 @@ extension Int {
     var tracksLabel: String { "\(self) track\(self == 1 ? "" : "s")" }
 }
 
-/// Deezer puts a pill next to each section heading; this is the Mac-weight version.
-struct PillButton: View {
-    var title: String
-    var action: () -> Void
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .buttonBorderShape(.capsule)
+extension View {
+    /// Deezer puts a pill next to each section heading; this is the Mac-weight version.
+    func pill() -> some View {
+        buttonStyle(.bordered).controlSize(.small).buttonBorderShape(.capsule)
     }
 }
 
@@ -316,7 +307,7 @@ struct DetailHeader<Details: View>: View {
                     Button("Play", systemImage: "play.fill") { model.player.place(tracks, .now) }
                         .buttonStyle(.borderedProminent)
                         .disabled(tracks.isEmpty)
-                    Button(download, systemImage: "arrow.down.circle") { Task { await model.enqueue([link]) } }
+                    DownloadButton(title: download, link: link)
                 }
                 .controlSize(.large)
                 .fixedSize()

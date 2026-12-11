@@ -15,8 +15,7 @@ struct NowPlayingBar: View {
                     TransportControls()
                     NowPlayingTrack(track: track)
                     HStack(spacing: 2) {
-                        Button("Download", systemImage: "arrow.down.circle") { Task { await model.enqueue([track.link]) } }
-                            .help("Download")
+                        DownloadButton(link: track.link)
                         // Kept usable while its panel is open, so it can still close it.
                         panelButton("Lyrics", systemImage: "quote.bubble", .lyrics)
                             .disabled(!model.lyrics.phase.hasContent && navigator.panel != .lyrics)

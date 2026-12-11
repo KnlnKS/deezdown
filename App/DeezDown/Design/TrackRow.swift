@@ -50,12 +50,10 @@ struct TrackRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
 
-            Button("Download", systemImage: "arrow.down.circle") { Task { await model.enqueue([track.link]) } }
+            DownloadButton(link: track.link, idleOpacity: hovering ? 1 : 0.35)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
                 .contentShape(.rect)
-                .help("Download")
-                .opacity(hovering ? 1 : 0.35)
         }
         .frame(height: showsArtwork ? 44 : 32)
         .padding(.vertical, 2)

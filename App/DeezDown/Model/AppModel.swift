@@ -24,6 +24,57 @@ struct QueueSummary: Equatable {
     }
 }
 
+/// How everything queued under one link is going, taken as one: an artist's link stands for
+/// each album it has asked for.
+struct DownloadState: Equatable {
+    /// In the order one entry outranks another when several share a link.
+    enum Phase: Comparable { case done, failed, waiting, downloading }
+
+    static let waiting = DownloadState(phase: .waiting, total: 0)
+
+    private(set) var phase: Phase
+    private var entries = 1
+    private var total: Double
+
+    var progress: Double { total / Double(entries) }
+    var isUnfinished: Bool { phase == .waiting || phase == .downloading }
+
+    mutating func merge(_ other: DownloadState) {
+        phase = max(phase, other.phase)
+        entries += other.entries
+        total += other.total
+    }
+}
+
+extension DownloadState {
+    init(_ item: QueueItem) {
+        let phase: Phase =
+            switch item.status {
+            case .completed: .done
+            case .withErrors, .failed, .canceled: .failed
+            case .queued, .resolving: .waiting
+            case .downloading, .paused: .downloading
+            }
+        self.init(phase: phase, total: item.status.isFinished ? 1 : item.progress)
+    }
+}
+
+extension [DeezerLink: DownloadState] {
+    /// An album counts towards each artist link that asked for it as well as its own.
+    init(_ queue: [QueueItem]) {
+        self.init(minimumCapacity: queue.count)
+        for item in queue {
+            let state = DownloadState(item)
+            add(state, to: item.link)
+            for parent in item.parents { add(state, to: parent) }
+        }
+    }
+
+    private mutating func add(_ state: DownloadState, to link: DeezerLink) {
+        if self[link]?.merge(state) == nil { self[link] = state }
+    }
+}
+
 @Observable
 final class AppModel {
     enum SignInState: Equatable {
@@ -52,9 +103,14 @@ final class AppModel {
         didSet {
             let summary = QueueSummary(queue)
             if summary != self.summary { self.summary = summary }
+            let downloads = [DeezerLink: DownloadState](queue)
+            if downloads != self.downloads { self.downloads = downloads }
         }
     }
     private(set) var summary = QueueSummary()
+    private var downloads: [DeezerLink: DownloadState] = [:]
+    /// Links a download button has asked for that the engine has yet to answer.
+    private var requesting: Set<DeezerLink> = []
     private(set) var isRestoring = true
 
     let session: DeezerSession
@@ -185,6 +241,23 @@ final class AppModel {
     }
 
     // MARK: - Downloads
+
+    func downloadState(_ link: DeezerLink) -> DownloadState? {
+        requesting.contains(link) ? .waiting : downloads[link]
+    }
+
+    /// What a download button does. Of what's in the queue, only what failed can be asked for again.
+    func download(_ link: DeezerLink) {
+        if let state = downloadState(link), state.phase != .failed { return }
+        requesting.insert(link)
+        Task {
+            await enqueue([link])
+            // Read rather than waited for: the queue's own snapshot can land after the request
+            // ends, and the button would flash back to idle in between. A sign-out can land first.
+            if let engine, case let snapshot = await engine.queue, engine === self.engine { queue = snapshot }
+            requesting.remove(link)
+        }
+    }
 
     /// A selection is queued in one go: one round trip, and one message rather than one
     /// per track.

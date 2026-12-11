@@ -113,6 +113,8 @@ public actor DownloadEngine {
 
     // MARK: - Queueing
 
+    /// Asking again for something that failed or was cancelled starts it over; anything else
+    /// already queued only notes who else asked. Returns what was queued.
     @discardableResult
     public func enqueue(_ links: [DeezerLink], format requested: TrackFormat? = nil) async throws -> [String] {
         guard let user = await session.user else { throw DeezerError.notLoggedIn }
@@ -125,13 +127,25 @@ public actor DownloadEngine {
         var expanded: [QueueItem] = []
         for link in links { expanded += try await expand(link, format: format) }
 
-        let first = entries.count
-        for item in expanded where !entries.contains(where: { $0.item.id == item.id }) {
-            entries.append(Entry(item: item))
+        var added: [Int] = []
+        var adopted: [Int] = []
+        for item in expanded {
+            guard let index = entries.firstIndex(where: { $0.item.id == item.id }) else {
+                entries.append(Entry(item: item))
+                added.append(entries.count - 1)
+                continue
+            }
+            let isNew = !item.parents.isSubset(of: entries[index].item.parents)
+            entries[index].item.parents.formUnion(item.parents)
+            if entries[index].item.canRetry {
+                entries[index].item.reset(to: .queued)
+                added.append(index)
+            } else if isNew {
+                adopted.append(index)
+            }
         }
-        let added = Array(first..<entries.count)
-        guard !added.isEmpty else { return [] }
-        persist(added)
+        guard !added.isEmpty || !adopted.isEmpty else { return [] }
+        persist(added + adopted)
         persistOrder()
         publish()
         pump()
@@ -157,7 +171,7 @@ public actor DownloadEngine {
         return albums.map {
             QueueItem(
                 link: .album($0.id), title: $0.title, subtitle: $0.artist, cover: $0.cover, format: format,
-                totalTracks: $0.trackCount, rootArtist: artist
+                totalTracks: $0.trackCount, parents: [link], rootArtist: artist
             )
         }
     }

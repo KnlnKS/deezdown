@@ -91,7 +91,7 @@ private struct QueryResults: View {
     }
 
     private func viewAll(_ kind: SearchKind) -> some View {
-        PillButton(title: "View all") { tab = kind }
+        Button("View all") { tab = kind }.pill()
     }
 }
 

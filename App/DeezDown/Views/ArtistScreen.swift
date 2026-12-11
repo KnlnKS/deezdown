@@ -2,7 +2,6 @@ import DeezDownKit
 import SwiftUI
 
 struct ArtistScreen: View {
-    @Environment(AppModel.self) private var model
     var id: String
 
     @State private var tab: ArtistTab = .all
@@ -14,9 +13,7 @@ struct ArtistScreen: View {
 
                 if !detail.topTracks.isEmpty {
                     SectionHeader("Top tracks") {
-                        PillButton(title: "Download") {
-                            Task { await model.enqueue([.artistTop(id)]) }
-                        }
+                        DownloadButton(link: .artistTop(id)).pill()
                     }
                     VStack(spacing: 0) {
                         TrackRows(tracks: detail.topTracks, limit: 10) { index, track in

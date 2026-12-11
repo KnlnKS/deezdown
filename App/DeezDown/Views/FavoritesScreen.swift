@@ -12,10 +12,7 @@ struct FavoritesScreen: View {
         .toolbar {
             ToolbarItem {
                 if tab == .track, let lovedTracks = model.user?.lovedTracks {
-                    Button("Download All", systemImage: "arrow.down.circle") {
-                        Task { await model.enqueue([lovedTracks]) }
-                    }
-                    .help("Download every favorite track")
+                    DownloadButton(title: "Download All", link: lovedTracks)
                 }
             }
         }
