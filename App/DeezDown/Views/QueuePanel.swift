@@ -10,18 +10,17 @@ struct QueuePanel: View {
     var body: some View {
         let player = model.player
         let upNext = Array(player.queue.upNext)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Queue").font(.title3.weight(.bold))
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            PanelHeader("Queue") {
                 if !upNext.isEmpty {
-                    Button("Clear") { player.queue.remove(Set(upNext.map(\.id))) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.brand)
+                    Button("Clear") {
+                        let cleared = upNext.map(\.track)
+                        player.queue.remove(Set(upNext.map(\.id)))
+                        model.toasts.show("Queue cleared", action: Toast.Action(title: "Undo") { player.place(cleared, .last) })
+                    }
+                    .foregroundStyle(.brand)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 16)
 
             if upNext.isEmpty {
                 ContentUnavailableView(
@@ -30,7 +29,12 @@ struct QueuePanel: View {
                 )
             } else {
                 List(selection: $selection) {
-                    ForEach(upNext) { QueueRow(track: $0.track).listRowSeparator(.hidden) }
+                    ForEach(upNext) {
+                        QueueRow(track: $0.track)
+                            .listRowSeparator(.hidden)
+                            // In line with the panel's heading.
+                            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+                    }
                         .onMove { player.queue.moveUpNext(fromOffsets: $0, toOffset: $1) }
                 }
                 .listStyle(.plain)
@@ -40,7 +44,7 @@ struct QueuePanel: View {
                         if let id = ids.first, ids.count == 1 { Button("Play") { player.queue.jump(to: id) } }
                         Button("Remove from Queue") { player.queue.remove(ids) }
                         Divider()
-                        MediaMenu(subject: .tracks(upNext.filter { ids.contains($0.id) }.map(\.track)))
+                        MediaMenu(subject: .tracks(upNext.filter { ids.contains($0.id) }.map(\.track)), playsNow: false)
                     }
                 } primaryAction: { ids in
                     if let id = ids.first { player.queue.jump(to: id) }
@@ -59,9 +63,13 @@ private struct QueueRow: View {
             ArtworkView(picture: track.cover, side: 40, corner: 6)
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title)
-                Text("\(track.artist) — \(track.album)").font(.subheadline).foregroundStyle(.secondary)
+                Text("\(track.artist) · \(track.album)").font(.subheadline).foregroundStyle(.secondary)
             }
             .lineLimit(1)
+            Spacer(minLength: 0)
+            Text(track.duration.formattedDuration)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
     }

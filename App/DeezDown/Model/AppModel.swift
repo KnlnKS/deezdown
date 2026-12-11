@@ -31,6 +31,7 @@ struct DownloadState: Equatable {
     enum Phase: Comparable { case done, failed, waiting, downloading }
 
     static let waiting = DownloadState(phase: .waiting, total: 0)
+    static let done = DownloadState(phase: .done, total: 1)
 
     private(set) var phase: Phase
     private var entries = 1
@@ -92,7 +93,7 @@ final class AppModel {
     /// A menu command on its way to the window that can act on it. The id makes pressing
     /// the same shortcut twice two separate events.
     struct Command: Equatable {
-        enum Kind: Equatable { case findInSearch, showDownloads, toggle(Navigator.Panel) }
+        enum Kind: Equatable { case findInSearch, showDownloads, toggle(Navigator.Panel), toggleNowPlaying }
         var kind: Kind
         var id = UUID()
     }
@@ -109,6 +110,8 @@ final class AppModel {
     }
     private(set) var summary = QueueSummary()
     private var downloads: [DeezerLink: DownloadState] = [:]
+    /// What's on disk and where, whether or not it's still in the queue.
+    private(set) var downloaded: [DeezerLink: URL] = [:]
     /// Links a download button has asked for that the engine has yet to answer.
     private var requesting: Set<DeezerLink> = []
     private(set) var isRestoring = true
@@ -123,6 +126,7 @@ final class AppModel {
     private let paths = AppPaths()
     private let credentials: CredentialStore
     private let settingsStore: SettingsStore
+    private let ledger: DownloadLedger
     private var engine: DownloadEngine?
     private var queueObserver: Task<Void, Never>?
     private var settingsWrite: Task<Void, Never>?
@@ -131,6 +135,7 @@ final class AppModel {
     init() {
         credentials = CredentialStore(paths: paths)
         settingsStore = SettingsStore(paths: paths)
+        ledger = DownloadLedger(file: paths.ledgerFile)
         let settings = settingsStore.load()
         let session = DeezerSession()
         let toasts = Toasts()
@@ -144,6 +149,14 @@ final class AppModel {
         cache = LibraryCache(library: library)
         lyrics = NowPlayingLyrics(player: player, library: library)
         nowPlaying = NowPlaying(player: player)
+        Task { [ledger] in
+            await ledger.prune()
+            for await snapshot in ledger.snapshots { downloaded = snapshot }
+        }
+        // Coming back to the app is when files may have been moved or deleted behind its back.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+            [ledger] _ in Task { await ledger.prune() }
+        }
         // Here rather than when a window appears: a window reopened from the Dock would sign in
         // again and start a second engine on the same queue.
         Task {
@@ -151,6 +164,8 @@ final class AppModel {
             isRestoring = false
         }
     }
+
+    func stopRestoring() { isRestoring = false }
 
     var user: DeezerUser? { signInState.user }
     var isSignedIn: Bool { user != nil }
@@ -190,7 +205,9 @@ final class AppModel {
     }
 
     private func startEngine() async {
-        let engine = await DownloadEngine(session: session, settings: settings, queueDirectory: paths.queueDirectory)
+        let engine = await DownloadEngine(
+            session: session, settings: settings, queueDirectory: paths.queueDirectory, ledger: ledger
+        )
         self.engine = engine
         queueObserver = Task { [weak self] in
             for await snapshot in await engine.events() {
@@ -243,10 +260,11 @@ final class AppModel {
     // MARK: - Downloads
 
     func downloadState(_ link: DeezerLink) -> DownloadState? {
-        requesting.contains(link) ? .waiting : downloads[link]
+        if requesting.contains(link) { return .waiting }
+        return downloads[link] ?? (downloaded[link] == nil ? nil : .done)
     }
 
-    /// What a download button does. Of what's in the queue, only what failed can be asked for again.
+    /// Of what's queued or on disk, only what failed can be asked for again.
     func download(_ link: DeezerLink) {
         if let state = downloadState(link), state.phase != .failed { return }
         requesting.insert(link)
@@ -272,7 +290,10 @@ final class AppModel {
             if added.isEmpty {
                 toasts.show("Already in the queue")
             } else {
-                toasts.show("Added \(added.count == 1 ? "1 item" : "\(added.count) items")", .success)
+                toasts.show(
+                    added.count == 1 ? "Added to downloads" : "Added \(added.count) items to downloads", .success,
+                    action: Toast.Action(title: "Show") { [self] in send(.showDownloads) }
+                )
             }
         } catch {
             toasts.show(error.localizedDescription, .failure)
@@ -299,6 +320,13 @@ final class AppModel {
     func retry(_ id: String? = nil) { Task { await engine?.retry(id.map { [$0] }) } }
     func remove(_ id: String) { Task { await engine?.remove([id]) } }
     func clearFinished() { Task { await engine?.clearFinished() } }
+
+    func reveal(_ link: DeezerLink) {
+        guard let url = downloaded[link] ?? queue.first(where: { $0.link == link })?.destination,
+            FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+        else { return toasts.show("It's no longer where it was downloaded to", .failure) }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
 
     func revealDownloads() {
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: settings.downloadLocation)

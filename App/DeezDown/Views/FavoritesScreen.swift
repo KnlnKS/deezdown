@@ -3,45 +3,38 @@ import SwiftUI
 
 struct FavoritesScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = SearchKind.playlist
+    /// Nil until a tab is picked: the page opens on the first one with anything in it.
+    @State private var picked: SearchKind?
 
     var body: some View {
-        TabbedPage(selection: $tab, options: [SearchKind.playlist, .album, .artist, .track].map { ($0, $0.title) }) {
-            content
-        }
-        .toolbar {
-            ToolbarItem {
-                if tab == .track, let lovedTracks = model.user?.lovedTracks {
-                    DownloadButton(title: "Download All", link: lovedTracks)
-                }
-            }
-        }
-    }
-
-    private var content: some View {
         Fetched(Resource(key: "favorites") { try await $0.favorites() }, refreshable: true) { results in
-            switch tab {
-            case .playlist where results.playlists.isEmpty,
-                .album where results.albums.isEmpty,
-                .artist where results.artists.isEmpty,
-                .track where results.tracks.isEmpty:
-                ContentUnavailableView {
-                    Label("No Favorite \(tab.title)", systemImage: "heart")
-                } description: {
-                    Text("\(tab.title) you favorite on Deezer show up here.")
-                }
-                .stillPage()
-            case .track:
-                List {
-                    TrackRows(tracks: results.tracks) { _, track in
-                        TrackRow(track: track, showsArtwork: true, showsAlbum: true)
-                            .clearsPanel(.listRow)
+            let tab = picked ?? SearchKind.allCases.first { !results.isEmpty($0) } ?? .track
+            TabbedPage(selection: Binding { tab } set: { picked = $0 }, options: SearchKind.allCases.map { ($0, $0.title) }) {
+                if results.isEmpty(tab) {
+                    ContentUnavailableView {
+                        Label("No Favorite \(tab.title)", systemImage: "heart")
+                    } description: {
+                        Text("\(tab.title) you favorite on Deezer show up here.")
+                    }
+                    .stillPage()
+                } else {
+                    switch tab {
+                    case .track:
+                        TrackList(tracks: results.tracks) {
+                            ForEach(results.tracks) { TrackRow(track: $0, showsArtwork: true, showsAlbum: true).tag($0.id) }
+                        }
+                    case .album: ScreenScroll { CardGrid(items: results.albums) { MediaCard($0) } }
+                    case .artist: ScreenScroll { CardGrid(items: results.artists) { MediaCard($0) } }
+                    case .playlist: ScreenScroll { CardGrid(items: results.playlists) { MediaCard($0) } }
                     }
                 }
-                .trackListStyle()
-            case .album: ScreenScroll { CardGrid(items: results.albums) { MediaCard($0) } }
-            case .artist: ScreenScroll { CardGrid(items: results.artists) { MediaCard($0) } }
-            case .playlist: ScreenScroll { CardGrid(items: results.playlists) { MediaCard($0) } }
+            }
+            .toolbar {
+                ToolbarItem {
+                    if tab == .track, !results.tracks.isEmpty, let lovedTracks = model.user?.lovedTracks {
+                        DownloadButton(title: "Download All", link: lovedTracks)
+                    }
+                }
             }
         }
     }

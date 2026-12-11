@@ -25,6 +25,17 @@ final class Player {
     private(set) var isPreview = false
     private(set) var time = 0.0
     private(set) var duration = 0.0
+    /// From 0 to 1, and remembered between launches. Setting it is asking to hear it.
+    var volume = UserDefaults.standard.object(forKey: "volume") as? Double ?? 1 {
+        didSet {
+            avPlayer.volume = Float(volume)
+            UserDefaults.standard.set(volume, forKey: "volume")
+            if isMuted { isMuted = false }
+        }
+    }
+    var isMuted = false {
+        didSet { avPlayer.isMuted = isMuted }
+    }
 
     @ObservationIgnored var settings: DownloadSettings
 
@@ -44,6 +55,7 @@ final class Player {
         streamer = TrackStreamer(session: session)
         self.settings = settings
         self.toasts = toasts
+        avPlayer.volume = Float(volume)
         avPlayer.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
         }
@@ -78,6 +90,15 @@ final class Player {
                 ? count == 1 ? "Playing next" : "\(count) tracks playing next"
                 : count == 1 ? "Added to the queue" : "Added \(count) tracks to the queue"
         )
+    }
+
+    /// One track plays on into the list it sits in; several play as picked.
+    func play(_ tracks: [TrackSummary], within context: [TrackSummary]) {
+        if tracks.count == 1, let start = context.firstIndex(where: { $0.id == tracks[0].id }) {
+            place(context, .now, from: start)
+        } else {
+            place(tracks, .now)
+        }
     }
 
     /// Places tracks still to be fetched, unless asked to play now and something else has been since.

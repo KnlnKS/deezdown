@@ -32,18 +32,8 @@ struct TrackRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !showsArtwork, showsArtist {
-                Text(track.artist)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(width: 170, alignment: .leading)
-            }
-            if showsAlbum {
-                Text(track.album)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(width: 170, alignment: .leading)
-            }
+            if !showsArtwork, showsArtist { column(track.artist) }
+            if showsAlbum { column(track.album) }
 
             Text(track.duration.formattedDuration)
                 .font(.callout.monospacedDigit())
@@ -57,10 +47,20 @@ struct TrackRow: View {
         }
         .frame(height: showsArtwork ? 44 : 32)
         .padding(.vertical, 2)
+        // The wash reaches past the text into the gutter, so the text itself stays on the page's edge.
+        .padding(.horizontal, 8)
+        .hoverHighlight(hovering)
+        .padding(.horizontal, -8)
         .contentShape(.rect)
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
-        .mediaContextMenu(.track(track))
+    }
+
+    /// Takes a share of the row rather than a fixed width, so a wide window shows whole names.
+    private func column(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(minWidth: 90, maxWidth: 260, alignment: .leading)
     }
 
     /// Both states occupy the same fixed box, so hovering can't reflow the rows below.
@@ -97,13 +97,7 @@ struct TrackRow: View {
 
     private func playButton(size: CGFloat) -> some View {
         Button {
-            if isCurrent {
-                player.togglePlayback()
-            } else if let start = context.firstIndex(where: { $0.id == track.id }) {
-                player.place(context, .now, from: start)
-            } else {
-                player.place([track], .now)
-            }
+            if isCurrent { player.togglePlayback() } else { player.play([track], within: context) }
         } label: {
             ZStack {
                 if showsArtwork {
@@ -111,7 +105,7 @@ struct TrackRow: View {
                         .fill(.black.opacity(hovering || isCurrent ? 0.45 : 0))
                 }
                 Image(systemName: symbol)
-                    .font(.system(size: size * 0.36))
+                    .font(.system(size: showsArtwork ? 14 : 12))
                     .foregroundStyle(showsArtwork ? .white : Color.brand)
                     .opacity(showsArtwork ? (hovering || isCurrent ? 1 : 0) : 1)
             }
@@ -127,80 +121,92 @@ extension EnvironmentValues {
     @Entry var playContext: [TrackSummary] = []
 }
 
-/// Rows for the first `limit` of `tracks`, each playing on into all of them.
+/// Rows for the first `limit` of `tracks`, each playing on into all of them. With no list to
+/// select them in, each plays on a double-click and has its own menu.
 struct TrackRows<Row: View>: View {
+    @Environment(AppModel.self) private var model
     var tracks: [TrackSummary]
     var limit = Int.max
     @ViewBuilder var row: (_ index: Int, _ track: TrackSummary) -> Row
 
     var body: some View {
-        ForEach(tracks.prefix(limit).enumerated(), id: \.element.id) { row($0, $1) }
-            .environment(\.playContext, tracks)
+        ForEach(tracks.prefix(limit).enumerated(), id: \.element.id) { index, track in
+            row(index, track)
+                .onTapGesture(count: 2) { model.player.play([track], within: tracks) }
+                .mediaContextMenu(.track(track))
+        }
+        .environment(\.playContext, tracks)
     }
 }
 
-extension View {
-    /// A list draws the table's grey under its rows; the page's own ground shows instead.
-    func trackListStyle() -> some View {
-        listStyle(.inset).scrollContentBackground(.hidden)
-    }
-}
-
-/// An album or playlist page: a header over its tracks, any of which can be picked out to download.
-struct TrackList<Header: View, Rows: View>: View {
+/// A list of tracks. A double-click or Return plays what's selected, and picking out several
+/// offers them to queue or download together.
+struct TrackList<Rows: View>: View {
     var tracks: [TrackSummary]
     @ViewBuilder var rows: () -> Rows
-    @ViewBuilder var header: () -> Header
 
+    @Environment(AppModel.self) private var model
     @State private var selection: Set<TrackSummary.ID> = []
 
     var body: some View {
         VStack(spacing: 0) {
             List(selection: $selection) {
-                Group {
-                    // A row rather than a section header, which the table backs with a band of grey.
-                    header()
-                        .padding(.vertical, 18)
-                        .listRowSeparator(.hidden)
-                        .selectionDisabled()
-                    rows()
-                }
-                .clearsPanel(.listRow)
+                rows().clearsPanel(.listRow)
             }
-            .trackListStyle()
+            .listStyle(.inset)
+            // The page's own ground rather than the table's grey.
+            .scrollContentBackground(.hidden)
+            .contextMenu(forSelectionType: TrackSummary.ID.self) { ids in
+                if !ids.isEmpty { MediaMenu(subject: .tracks(chosen(ids))) }
+            } primaryAction: { ids in
+                model.player.play(chosen(ids), within: tracks)
+            }
             .environment(\.playContext, tracks)
             .onExitCommand { selection = [] }
-            SelectionFooter(tracks: tracks, selection: selection)
+            if selection.count > 1 { SelectionFooter(chosen: chosen(selection)) { selection = [] } }
         }
-        .animation(Motion.standard, value: selection.isEmpty)
+        .animation(Motion.standard, value: selection.count > 1)
+    }
+
+    private func chosen(_ ids: Set<TrackSummary.ID>) -> [TrackSummary] {
+        tracks.filter { ids.contains($0.id) }
     }
 }
 
+extension View {
+    /// Heads a track list as a row of it: the table backs a section header with a band of grey.
+    func trackListHeader() -> some View {
+        padding(.vertical, 18).listRowSeparator(.hidden).selectionDisabled()
+    }
+}
+
+/// Shown for several tracks at once; one alone is played by a double-click and has its own menu.
 private struct SelectionFooter: View {
     @Environment(AppModel.self) private var model
-    var tracks: [TrackSummary]
-    var selection: Set<TrackSummary.ID>
-
-    private var chosen: [TrackSummary] { tracks.filter { selection.contains($0.id) } }
+    var chosen: [TrackSummary]
+    var clear: () -> Void
 
     var body: some View {
-        if !selection.isEmpty {
-            HStack {
-                Text("\(selection.count) selected")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Play Next") { model.player.place(chosen, .next) }
-                Button("Add to Queue") { model.player.place(chosen, .last) }
-                Button("Download Selection") { Task { await model.enqueue(chosen.map(\.link)) } }
-                    .buttonStyle(.borderedProminent)
-            }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.vertical, 10)
-            .clearsPanel(.fixed)
-            .background(.bar)
-            .overlay(alignment: .top) { Divider() }
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+        HStack {
+            Button("Deselect", systemImage: "xmark", action: clear)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .keyboardShortcut(.cancelAction)
+                .help("Deselect")
+            Text("\(chosen.count) selected")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Play Next") { model.player.place(chosen, .next) }
+            Button("Add to Queue") { model.player.place(chosen, .last) }
+            Button("Download") { Task { await model.enqueue(chosen.map(\.link)) } }
+                .buttonStyle(.borderedProminent)
         }
+        .padding(.horizontal, Metrics.gutter)
+        .padding(.vertical, 10)
+        .clearsPanel(.fixed)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

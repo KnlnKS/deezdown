@@ -12,6 +12,7 @@ public struct DeezerLibrary: Sendable {
     public func search(_ query: String, limit: Int) async throws -> SearchResults {
         let page = try await session.searchAll(query: query, limit: limit)
         return SearchResults(
+            top: page["TOP_RESULT"].array.first.flatMap(TopResult.init(gateway:)),
             tracks: page["TRACK"]["data"].array.map(TrackSummary.init(gateway:)),
             albums: page["ALBUM"]["data"].array.map(AlbumSummary.init(gateway:)),
             artists: page["ARTIST"]["data"].array.map(ArtistSummary.init(gateway:)),

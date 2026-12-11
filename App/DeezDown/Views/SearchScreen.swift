@@ -49,9 +49,7 @@ private struct QueryResults: View {
             PagedResults(query: query, page: $tracks) { tracks in
                 TrackRows(tracks: tracks) { _, track in
                     TrackRow(track: track, showsArtwork: true, showsAlbum: true)
-                        .padding(.vertical, 3)
                         .padding(.horizontal, Metrics.gutter)
-                        .hoverHighlight()
                 }
             }
         case .album: PagedResults(query: query, page: $albums) { CardGrid(items: $0) { MediaCard($0) }.padding(Metrics.gutter) }
@@ -73,12 +71,22 @@ private struct QueryResults: View {
                 ContentUnavailableView.search(text: query).stillPage()
             } else {
                 ScreenScroll {
-                    if !found.tracks.isEmpty {
-                        SectionHeader("Tracks") { viewAll(.track) }
-                        VStack(spacing: 0) {
-                            TrackRows(tracks: found.tracks, limit: 5) { _, track in
-                                TrackRow(track: track, showsArtwork: true, showsAlbum: true)
-                                    .padding(.vertical, 2)
+                    HStack(alignment: .top, spacing: Metrics.gutter) {
+                        if let top = found.top {
+                            VStack(alignment: .leading, spacing: 16) {
+                                SectionHeader("Top Result")
+                                MediaCard(top)
+                            }
+                            .frame(width: 190)
+                        }
+                        if !found.tracks.isEmpty {
+                            VStack(alignment: .leading, spacing: 16) {
+                                SectionHeader("Tracks") { viewAll(.track) }
+                                VStack(spacing: 0) {
+                                    TrackRows(tracks: found.tracks, limit: 5) { _, track in
+                                        TrackRow(track: track, showsArtwork: true, showsAlbum: found.top == nil)
+                                    }
+                                }
                             }
                         }
                     }
@@ -91,7 +99,7 @@ private struct QueryResults: View {
     }
 
     private func viewAll(_ kind: SearchKind) -> some View {
-        Button("View all") { tab = kind }.pill()
+        Button("View All") { tab = kind }.pill()
     }
 }
 

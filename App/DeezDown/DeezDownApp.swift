@@ -8,7 +8,9 @@ struct DeezDownApp: App {
     init() {
         let model = AppModel()
         _model = State(initialValue: model)
-        PlaybackKeys.install(for: model.player)
+        PlaybackKeys.install()
+        // There is one window, so nothing for the View menu's tab bar to do.
+        NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     var body: some Scene {
@@ -30,7 +32,8 @@ struct DeezDownApp: App {
             PlaybackCommands(model: model)
             DownloadCommands(model: model)
             CommandGroup(replacing: .help) {
-                Link("Deezer", destination: URL(string: "https://www.deezer.com")!)
+                Link("DeezDown on GitHub", destination: URL(string: "https://github.com/KnlnKS/deezdown")!)
+                Link("Deezer Website", destination: URL(string: "https://www.deezer.com")!)
             }
         }
 

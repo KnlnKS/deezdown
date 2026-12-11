@@ -1,10 +1,28 @@
 import SwiftUI
 
-/// Critically damped by default; bounce is reserved for motion a gesture actually threw.
+/// Critically damped throughout: nothing here is thrown by a gesture, so nothing bounces.
 enum Motion {
-    static let standard = Animation.smooth(duration: 0.32)
+    static let standard = Animation.smooth(duration: 0.28)
     static let quick = Animation.smooth(duration: 0.2)
-    static let momentum = Animation.spring(response: 0.35, dampingFraction: 0.8)
+    static let press = Animation.easeOut(duration: 0.12)
+
+    /// Hover answers the pointer at once and lets go softly, so a sweep across a list doesn't
+    /// leave a trail of rows still fading in.
+    static func hover(_ hovering: Bool) -> Animation? {
+        hovering ? nil : .easeOut(duration: 0.1)
+    }
+
+    /// What hovering brings out arrives quickly and leaves quicker.
+    static func reveal(_ shown: Bool) -> Animation {
+        .easeOut(duration: shown ? 0.14 : 0.1)
+    }
+
+    /// What the keyboard asks for lands at once, however the same change animates under the pointer.
+    static func instantly<Result>(_ change: () -> Result) -> Result {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        return withTransaction(transaction, change)
+    }
 }
 
 extension View {
@@ -25,34 +43,33 @@ struct PressableButtonStyle: ButtonStyle {
         configuration.label
             .frame(minWidth: hitSide, minHeight: hitSide)
             .contentShape(.rect)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
             .opacity(opacity(isPressed: configuration.isPressed))
-            .animation(Motion.quick, value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 
     private func opacity(isPressed: Bool) -> Double {
         if !isEnabled { return 0.3 }
-        return isPressed ? 0.85 : 1
-    }
-}
-
-struct HoverHighlight: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(hovering ? 0.06 : 0))
-            }
-            .onHover { hovering = $0 }
-            .animation(reduceMotion ? nil : Motion.quick, value: hovering)
+        return isPressed ? 0.6 : 1
     }
 }
 
 extension View {
+    /// The wash a row or a link takes on under the pointer.
+    func hoverHighlight(_ hovering: Bool) -> some View {
+        background(Color.primary.opacity(hovering ? 0.06 : 0), in: .rect(cornerRadius: 6, style: .continuous))
+            .animation(Motion.hover(hovering), value: hovering)
+    }
+
     func hoverHighlight() -> some View {
         modifier(HoverHighlight())
+    }
+}
+
+private struct HoverHighlight: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content.hoverHighlight(hovering).onHover { hovering = $0 }
     }
 }

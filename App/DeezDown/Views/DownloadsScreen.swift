@@ -24,7 +24,7 @@ struct DownloadsScreen: View {
                     .help("Open the downloads folder")
             }
             ToolbarItem {
-                Button("Clear Finished", systemImage: "checklist.checked") { model.clearFinished() }
+                Button("Clear Finished") { model.clearFinished() }
                     .disabled(!model.summary.canClear)
                     .help("Clear finished downloads")
             }
@@ -39,7 +39,7 @@ struct DownloadsScreen: View {
                 }
             }
             ToolbarItem {
-                Button("Cancel All", systemImage: "xmark.circle") { model.cancel() }
+                Button("Cancel All") { model.cancel() }
                     .disabled(model.summary.active == 0)
                     .help("Cancel everything in the queue")
             }
@@ -91,11 +91,16 @@ private struct DownloadRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .trailing, spacing: 5) {
-                ProgressView(value: item.progress)
-                    .progressViewStyle(.linear)
-                    .tint(tint)
-                    .opacity(item.status == .queued ? 0.35 : 1)
-                    .frame(width: 220)
+                // Once it's over the bar has nothing left to say; where the files went has.
+                if !item.status.isFinished {
+                    ProgressView(value: item.progress)
+                        .progressViewStyle(.linear)
+                        .tint(tint)
+                        .opacity(item.status == .queued ? 0.35 : 1)
+                        .frame(width: 220)
+                } else if let destination = item.destination {
+                    Button("Show in Finder") { reveal(destination) }.controlSize(.small)
+                }
                 HStack(spacing: 6) {
                     Text(statusText).font(.caption).foregroundStyle(.secondary)
                     if item.failedTracks > 0 {
@@ -116,16 +121,12 @@ private struct DownloadRow: View {
         .padding(12)
         .raisedCard()
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .animation(Motion.hover(hovering), value: hovering)
         .contextMenu {
             if item.canPause { Button("Pause") { model.pause(item.id) } }
             if item.canResume { Button("Resume") { model.resume(item.id) } }
             if item.canRetry { Button("Retry") { model.retry(item.id) } }
-            if let destination = item.destination {
-                Button("Show in Finder") {
-                    NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: destination.path(percentEncoded: false))
-                }
-            }
+            if let destination = item.destination { Button("Show in Finder") { reveal(destination) } }
             if let url = item.link.webURL { CopyLinkButton(url: url) }
             Divider()
             Button("Remove", role: .destructive) { model.remove(item.id) }
@@ -177,6 +178,10 @@ private struct DownloadRow: View {
             .accessibilityLabel("\(verb) \(item.title)")
     }
 
+    private func reveal(_ folder: URL) {
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path(percentEncoded: false))
+    }
+
     private var symbol: String {
         switch item.status {
         case .completed: "checkmark.circle.fill"
@@ -197,11 +202,13 @@ private struct DownloadRow: View {
     }
 
     private var statusText: String {
-        let tally = item.totalTracks > 0 ? "\(item.completedTracks + item.failedTracks) of \(item.totalTracks)" : nil
+        // A lone track has no tally worth giving: its percentage says it all.
+        let tally = item.totalTracks > 1 ? "\(item.completedTracks + item.failedTracks) of \(item.totalTracks)" : nil
+        let percent = item.progress.formatted(.percent.precision(.fractionLength(0)))
         return switch item.status {
         case .queued: "Waiting"
         case .resolving: "Looking up tracks…"
-        case .downloading: tally ?? "Downloading…"
+        case .downloading: tally.map { "\($0) · \(percent)" } ?? percent
         case .completed: "Done · \(item.totalTracks.tracksLabel)"
         case .withErrors: "\(item.completedTracks) of \(item.totalTracks) downloaded"
         case .failed: "Failed"

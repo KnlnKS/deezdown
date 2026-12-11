@@ -105,3 +105,14 @@ private struct SplitMix: RandomNumberGenerator {
         }
     }
 }
+
+@Test func `charts lead with the world and the account's country, apart from the years in review`() throws {
+    let charts = try ["Top Argentina", "Top USA", "Top Argentina 2025", "Top Worldwide", "Top France"].map {
+        PlaylistSummary(publicData: try JSON(parsing: #"{"title": "\#($0)"}"#))
+    }
+    let american = ChartList(charts, home: "US")
+    #expect(american.countries.map(\.chartName) == ["Worldwide", "USA", "Argentina", "France"])
+    #expect(american.years.map(\.chartName) == ["Argentina 2025"])
+    #expect(ChartList(charts, home: "FR").countries.map(\.chartName) == ["Worldwide", "France", "Argentina", "USA"])
+    #expect(ChartList(charts, home: "US", filter: "arg").countries.map(\.chartName) == ["Argentina"])
+}

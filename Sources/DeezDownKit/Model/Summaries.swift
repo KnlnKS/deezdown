@@ -131,14 +131,38 @@ public struct PlaylistSummary: Searchable, Equatable, Hashable {
     }
 }
 
+/// What Deezer takes a search to be after, when that has a page of its own.
+public enum TopResult: Sendable, Equatable {
+    case artist(ArtistSummary)
+    case album(AlbumSummary)
+    case playlist(PlaylistSummary)
+
+    init?(gateway: JSON) {
+        switch gateway["__TYPE__"].stringValue {
+        case "artist": self = .artist(ArtistSummary(gateway: gateway))
+        case "album": self = .album(AlbumSummary(gateway: gateway))
+        case "playlist": self = .playlist(PlaylistSummary(gateway: gateway))
+        default: return nil
+        }
+    }
+}
+
 public struct SearchResults: Sendable, Equatable {
+    public var top: TopResult?
     public var tracks: [TrackSummary] = []
     public var albums: [AlbumSummary] = []
     public var artists: [ArtistSummary] = []
     public var playlists: [PlaylistSummary] = []
 
-    public var isEmpty: Bool {
-        tracks.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty
+    public var isEmpty: Bool { SearchKind.allCases.allSatisfy(isEmpty) }
+
+    public func isEmpty(_ kind: SearchKind) -> Bool {
+        switch kind {
+        case .track: tracks.isEmpty
+        case .album: albums.isEmpty
+        case .artist: artists.isEmpty
+        case .playlist: playlists.isEmpty
+        }
     }
 }
 

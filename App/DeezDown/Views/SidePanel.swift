@@ -33,6 +33,34 @@ struct SidePanel: View {
     }
 }
 
+/// A panel's name over its contents, with whatever acts on them and the way out.
+struct PanelHeader<Actions: View>: View {
+    @Environment(Navigator.self) private var navigator
+    var title: String
+    @ViewBuilder var actions: () -> Actions
+
+    init(_ title: String, @ViewBuilder actions: @escaping () -> Actions = { EmptyView() }) {
+        self.title = title
+        self.actions = actions
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(title).font(.title3.weight(.bold))
+            Spacer()
+            actions()
+            Button("Close", systemImage: "xmark") { navigator.panel = nil }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+                .help("Close")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
+    }
+}
+
 /// Keeps what's on the page out from under the panel, so nothing there hides behind it or
 /// answers the pointer through it. Scroll views still span the page, so the toolbar's edge effect
 /// runs on over the panel; only what they scroll stops short, a list's rows by their insets, which
@@ -64,24 +92,22 @@ extension View {
     }
 }
 
-/// Esc closes the panel. A focused list takes Esc before a cancel button can, and with nothing
-/// focused no key press reaches a view, so both listen.
-struct PanelEscape: ViewModifier {
+/// Esc closes what's over the page. A focused list takes Esc before a cancel button can, and
+/// with nothing focused no key press reaches a view, so both listen.
+struct EscapeCloses: ViewModifier {
     var navigator: Navigator
 
     func body(content: Content) -> some View {
         content
-            .onKeyPress(.escape) {
-                guard navigator.panel != nil else { return .ignored }
-                navigator.panel = nil
-                return .handled
-            }
+            .onKeyPress(.escape) { dismiss() ? .handled : .ignored }
             .background {
-                if navigator.panel != nil {
-                    Button("Close Panel") { navigator.panel = nil }
+                if navigator.hasOverlay {
+                    Button("Close") { _ = dismiss() }
                         .keyboardShortcut(.cancelAction)
                         .hidden()
                 }
             }
     }
+
+    private func dismiss() -> Bool { Motion.instantly(navigator.dismiss) }
 }

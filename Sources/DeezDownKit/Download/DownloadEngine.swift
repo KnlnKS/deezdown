@@ -48,6 +48,7 @@ public actor DownloadEngine {
 
     private let session: DeezerSession
     private let queueDirectory: URL?
+    private let ledger: DownloadLedger?
     private let artworkStore = ArtworkStore()
     private let downloader = MediaDownloader()
     private let encoder = JSONEncoder()
@@ -65,8 +66,11 @@ public actor DownloadEngine {
 
     /// Without a queue directory nothing is persisted, so a one-shot run such as the CLI
     /// cannot overwrite the queue the app restores.
-    public init(session: DeezerSession, settings: DownloadSettings, queueDirectory: URL? = nil) async {
+    public init(
+        session: DeezerSession, settings: DownloadSettings, queueDirectory: URL? = nil, ledger: DownloadLedger? = nil
+    ) async {
         self.session = session
+        self.ledger = ledger
         self.settings = settings
         self.settings.repair()
         builder = PathBuilder(settings: self.settings)
@@ -592,6 +596,10 @@ public actor DownloadEngine {
         entries[index].work?.settle(job.track)
         entries[index].item.completedTracks += 1
         if entries[index].item.destination == nil { entries[index].item.destination = file.deletingLastPathComponent() }
+        // Under the track as it was asked for, which a stand-in found by search would not be.
+        if let ledger, let track = entries[index].work?.collection.tracks[job.track] {
+            Task { await ledger.record(.track(track.id), at: file) }
+        }
         refreshProgress(index)
         publish()
     }
@@ -629,6 +637,12 @@ public actor DownloadEngine {
         let item = entries[index].item
         entries[index].item.status = item.failedTracks == 0 ? .completed : (item.completedTracks == 0 ? .failed : .withErrors)
         entries[index].item.progress = 1
+        // A lone track is already down as its file.
+        if item.failedTracks == 0, case .album = item.link, !done.collection.isSingleTrack, let ledger,
+            let folder = item.destination
+        {
+            Task { await ledger.record(item.link, at: folder) }
+        }
         persist([index])
         publish()
         pump()

@@ -43,4 +43,7 @@ nonisolated enum Metrics {
     static let cardGap: CGFloat = 18
     /// The inset list style already indents its rows; this tops them up to the page gutter.
     static let listGutter: CGFloat = 18
+    /// The artwork heading an album, artist or playlist page, and so how far the page scrolls
+    /// before its heading is out of sight.
+    static let headerArtwork: CGFloat = 190
 }

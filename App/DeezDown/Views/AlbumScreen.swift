@@ -2,11 +2,13 @@ import DeezDownKit
 import SwiftUI
 
 struct AlbumScreen: View {
+    @Environment(Navigator.self) private var navigator
     var id: String
 
     var body: some View {
         Fetched(.album(id)) { detail in
             TrackList(tracks: detail.tracks) {
+                header(detail).trackListHeader()
                 ForEach(rows(detail)) { row in
                     switch row.kind {
                     case .disc(let number):
@@ -19,8 +21,11 @@ struct AlbumScreen: View {
                         TrackRow(track: track, index: index, showsArtist: false).tag(track.id)
                     }
                 }
-            } header: {
-                header(detail)
+            }
+            .scrolledTitle(detail.summary.title)
+        } placeholder: {
+            if let preview = navigator.preview(of: .album(id)) {
+                TrackList(tracks: []) { DetailHeader(preview) { download }.trackListHeader() }
             }
         }
         .environment(\.currentRoute, .album(id))
@@ -52,10 +57,11 @@ struct AlbumScreen: View {
     private func header(_ detail: AlbumDetail) -> some View {
         DetailHeader(
             tracks: detail.tracks, picture: detail.summary.cover, kind: detail.summary.recordType.displayName,
-            title: detail.summary.title, explicit: detail.summary.explicit,
-            link: detail.summary.link, download: "Download Album"
+            title: detail.summary.title, explicit: detail.summary.explicit
         ) {
-            NavigationLink(value: Route.artist(detail.summary.artistID)) {
+            Button {
+                navigator.open(.artist(detail.summary.artistID))
+            } label: {
                 HStack(spacing: 7) {
                     ArtworkView(picture: Artwork(md5: detail.artistPicture, kind: .artist), side: 22)
                     Text(detail.summary.artist).font(.title3.weight(.medium))
@@ -66,13 +72,17 @@ struct AlbumScreen: View {
             .hoverHighlight()
 
             Text(metadata(detail))
+        } download: {
+            download
         }
     }
+
+    private var download: some View { DownloadButton(title: "Download Album", link: .album(id)) }
 
     private func metadata(_ detail: AlbumDetail) -> String {
         [
             detail.summary.year, detail.tracks.count.tracksLabel, detail.duration.formattedDuration,
             detail.genres.first ?? "", detail.label,
-        ].filter { !$0.isEmpty }.joined(separator: " • ")
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

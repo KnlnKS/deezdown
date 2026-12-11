@@ -2,6 +2,7 @@ import DeezDownKit
 import SwiftUI
 
 struct ArtistScreen: View {
+    @Environment(Navigator.self) private var navigator
     var id: String
 
     @State private var tab: ArtistTab = .all
@@ -12,15 +13,13 @@ struct ArtistScreen: View {
                 header(detail)
 
                 if !detail.topTracks.isEmpty {
-                    SectionHeader("Top tracks") {
+                    SectionHeader("Top Tracks") {
                         DownloadButton(link: .artistTop(id)).pill()
                     }
                     VStack(spacing: 0) {
                         TrackRows(tracks: detail.topTracks, limit: 10) { index, track in
-                            TrackRow(track: track, index: index + 1, showsAlbum: true)
-                                .padding(.vertical, 3)
-                                .padding(.horizontal, 12)
-                                .hoverHighlight()
+                            TrackRow(track: track, index: index + 1, showsAlbum: true, showsArtist: false)
+                                .padding(.horizontal, 14)
                         }
                     }
                     .padding(.vertical, 6)
@@ -45,6 +44,11 @@ struct ArtistScreen: View {
                         .frame(maxWidth: 720, alignment: .leading)
                 }
             }
+            .scrolledTitle(detail.summary.name)
+        } placeholder: {
+            if let preview = navigator.preview(of: .artist(id)) {
+                ScreenScroll { DetailHeader(preview) { DiscographyDownload(id: id, albums: Discography()) } }
+            }
         }
         .environment(\.currentRoute, .artist(id))
     }
@@ -61,10 +65,44 @@ struct ArtistScreen: View {
 
     private func header(_ detail: ArtistDetail) -> some View {
         DetailHeader(
-            tracks: detail.topTracks, picture: detail.summary.picture, kind: "Artist", title: detail.summary.name,
-            link: .artist(id, tab: tab), download: "Download \(tab.title)"
+            tracks: detail.topTracks, picture: detail.summary.picture, kind: "Artist", title: detail.summary.name
         ) {
-            Text("\(detail.summary.fans.formatted()) fans • \(detail.albums[.all].count) releases")
+            Text("\(detail.summary.fans.formatted()) fans · \(detail.albums[.all].count) releases")
+        } download: {
+            DiscographyDownload(id: id, albums: detail.albums)
         }
     }
+}
+
+/// Every way of downloading an artist's releases, each with how many it stands for. A lot of
+/// them at once is asked about first, as there's no taking back a queue of seventy albums.
+private struct DiscographyDownload: View {
+    @Environment(AppModel.self) private var model
+    var id: String
+    var albums: Discography
+
+    @State private var asking: ArtistTab?
+
+    private static let unasked = 20
+
+    var body: some View {
+        Menu("Download", systemImage: "arrow.down.circle") {
+            ForEach(ArtistTab.allCases.filter { !albums[$0].isEmpty }, id: \.self) { tab in
+                Button("\(tab.title) (\(albums[tab].count))") {
+                    if albums[tab].count > Self.unasked { asking = tab } else { download(tab) }
+                }
+            }
+        }
+        .disabled(albums[.all].isEmpty)
+        .confirmationDialog(
+            "Download \(albums[asking ?? .all].count) releases?",
+            isPresented: Binding { asking != nil } set: { if !$0 { asking = nil } }, presenting: asking
+        ) { tab in
+            Button("Download") { download(tab) }
+        } message: { tab in
+            Text("Everything under \(tab.title) is added to the downloads at once.")
+        }
+    }
+
+    private func download(_ tab: ArtistTab) { Task { await model.enqueue([.artist(id, tab: tab)]) } }
 }

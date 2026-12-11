@@ -2,7 +2,8 @@ import DeezDownKit
 import SwiftUI
 
 /// Offers a download until it's asked for, then shows how it's going instead: its progress while
-/// it's queued, a checkmark while it sits finished in the queue, and a retry if it failed.
+/// it's queued, a checkmark for as long as it's on disk, which then shows it in Finder, and a
+/// retry if it failed.
 struct DownloadButton: View {
     @Environment(AppModel.self) private var model
     var title = "Download"
@@ -15,12 +16,12 @@ struct DownloadButton: View {
         let state = model.downloadState(link)
         let title = state.map(\.phase.title) ?? title
         Button {
-            model.download(link)
+            if state?.phase == .done { model.reveal(link) } else { model.download(link) }
         } label: {
             Label { Text(title) } icon: { DownloadIcon(state: state).symbolVariant(variant) }
         }
         .opacity(state == nil ? idleOpacity : 1)
-        .help(title)
+        .help(state?.phase == .done ? "Show in Finder" : title)
     }
 }
 

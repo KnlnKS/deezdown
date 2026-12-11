@@ -4,17 +4,16 @@ import SwiftUI
 struct SignInScreen: View {
     @Environment(AppModel.self) private var model
     @State private var method: SignInPage.Method?
-    @State private var showsARL = false
+    @State private var showsCookie = false
     @State private var arl = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 22) {
             VStack(spacing: 10) {
-                Image(systemName: "waveform.circle.fill")
-                    .font(.system(size: 56, weight: .light))
-                    .foregroundStyle(.brand)
-                    .symbolRenderingMode(.hierarchical)
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 88, height: 88)
                 Text("DeezDown")
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
                     .tracking(-0.5)
@@ -30,29 +29,47 @@ struct SignInScreen: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Button { method = .google } label: {
-                    Label("Continue with Google", systemImage: "g.circle.fill").frame(maxWidth: .infinity)
+                    Label {
+                        Text("Continue with Google")
+                    } icon: {
+                        Image(.google).resizable().frame(width: 15, height: 15)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .foregroundStyle(.primary)
             }
             .controlSize(.large)
 
-            if showsARL {
+            // Both are laid out from the start, so bringing up the field moves nothing above it.
+            ZStack(alignment: .top) {
+                Button("Use a session cookie instead") {
+                    showsCookie = true
+                    focused = true
+                }
+                .buttonStyle(.link)
+                .foregroundStyle(.brand)
+                .opacity(showsCookie ? 0 : 1)
+                .disabled(showsCookie)
+
                 VStack(alignment: .leading, spacing: 8) {
-                    SecureField("ARL", text: $arl)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-                        .focused($focused)
-                        .onSubmit(submitARL)
-                        .onAppear { focused = true }
-                    Text("Find it in your browser cookies for deezer.com as the `arl` value.")
+                    HStack {
+                        SecureField("Session cookie", text: $arl, prompt: Text("The arl cookie"))
+                            .textFieldStyle(.roundedBorder)
+                            .labelsHidden()
+                            .focused($focused)
+                            .onSubmit(submitARL)
+                        Button("Sign In", action: submitARL).disabled(arl.isEmpty)
+                    }
+                    Text("For when the sign-in page won't do: your browser keeps it for deezer.com under the name `arl`.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                Button("Sign in with an ARL instead") { showsARL = true }
-                    .buttonStyle(.link)
-                    .foregroundStyle(.brand)
+                .opacity(showsCookie ? 1 : 0)
+                .disabled(!showsCookie)
             }
+            .animation(Motion.quick, value: showsCookie)
 
             status.frame(minHeight: 16)
         }

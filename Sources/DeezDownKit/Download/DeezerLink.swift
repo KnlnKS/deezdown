@@ -68,6 +68,8 @@ public enum ArtistTab: String, Sendable, Equatable, CaseIterable, Codable {
 public struct Discography: Sendable, Equatable {
     private var tabs: [ArtistTab: [AlbumSummary]] = [:]
 
+    public init() {}
+
     public subscript(tab: ArtistTab) -> [AlbumSummary] {
         get { tabs[tab] ?? [] }
         set { tabs[tab] = newValue }

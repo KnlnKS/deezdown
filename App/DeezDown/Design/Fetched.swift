@@ -1,9 +1,10 @@
 import DeezDownKit
 import SwiftUI
 
-/// Every screen built from one fetch loads the same way: reuse what was fetched recently, show
-/// a spinner only when there is nothing on screen yet, and turn a failure into a message.
-struct Fetched<Value, Content: View>: View {
+/// Every screen built from one fetch loads the same way: draw at once what was fetched recently,
+/// otherwise put up what's known of the page, with a spinner only if the wait drags on, and
+/// fade the page in over it; a failure becomes a message.
+struct Fetched<Value, Content: View, Placeholder: View>: View {
     private enum Phase {
         case loading
         case loaded(Value)
@@ -14,24 +15,34 @@ struct Fetched<Value, Content: View>: View {
     var resource: Resource<Value>
     var refreshable = false
     @ViewBuilder var content: (Value) -> Content
+    @ViewBuilder var placeholder: () -> Placeholder
 
-    @State private var phase = Phase.loading
+    /// Nil until the first load, when the cache is read while drawing so that a page already
+    /// in it never shows its placeholder.
+    @State private var phase: Phase?
 
-    init(_ resource: Resource<Value>, refreshable: Bool = false, @ViewBuilder content: @escaping (Value) -> Content) {
+    init(
+        _ resource: Resource<Value>, refreshable: Bool = false, @ViewBuilder content: @escaping (Value) -> Content,
+        @ViewBuilder placeholder: @escaping () -> Placeholder = { EmptyView() }
+    ) {
         self.resource = resource
         self.refreshable = refreshable
         self.content = content
+        self.placeholder = placeholder
     }
 
     var body: some View {
         Group {
-            switch phase {
+            switch phase ?? model.cache.cached(resource).map(Phase.loaded) ?? .loading {
             case .loading:
-                ProgressView()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, 80)
-                    .stillPage()
+                ZStack {
+                    placeholder()
+                    LateSpinner()
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.top, 80)
+                        .stillPage()
+                }
             case .loaded(let value):
                 content(value)
             case .failed(let message):
@@ -64,10 +75,25 @@ struct Fetched<Value, Content: View>: View {
             phase = .loading
         }
         do {
-            phase = .loaded(try await model.cache.fetch(resource))
+            let value = try await model.cache.fetch(resource)
+            withAnimation(Motion.quick) { phase = .loaded(value) }
         } catch {
             guard refresh, case .loaded = phase else { return phase = .failed(error.localizedDescription) }
             model.toasts.show(error.localizedDescription, .failure)
         }
+    }
+}
+
+/// Most loads are over before a spinner would be read, so it holds off a moment.
+struct LateSpinner: View {
+    @State private var isLate = false
+
+    var body: some View {
+        ProgressView()
+            .opacity(isLate ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(200))
+                isLate = true
+            }
     }
 }

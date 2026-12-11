@@ -5,6 +5,7 @@ public struct AppPaths: Sendable {
 
     public var settingsFile: URL { configDirectory.appending(path: "config.json") }
     public var queueDirectory: URL { configDirectory.appending(path: "queue") }
+    public var ledgerFile: URL { configDirectory.appending(path: "downloaded.json") }
 }
 
 extension AppPaths {

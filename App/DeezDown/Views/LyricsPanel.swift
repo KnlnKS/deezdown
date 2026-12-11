@@ -4,6 +4,16 @@ import SwiftUI
 /// The current track's words, as Music sets them: synced lines light up as they're sung, keep
 /// the one being sung in view, and play from wherever one is clicked.
 struct LyricsPanel: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            PanelHeader("Lyrics")
+            LyricsBody()
+        }
+    }
+}
+
+/// The words alone, for wherever they're shown.
+struct LyricsBody: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -19,10 +29,11 @@ struct LyricsPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(22)
                 }
+                .fadingEdges()
             } else {
                 SyncedLyrics(lines: lines)
             }
-        case .loading: EmptyView()
+        case .loading: LateSpinner().frame(maxHeight: .infinity)
         case .idle: ContentUnavailableView("No Lyrics", systemImage: "quote.bubble")
         case .unavailable:
             ContentUnavailableView(
@@ -78,6 +89,7 @@ private struct SyncedLyrics: View {
                 .padding(.vertical, 40)
                 .animation(Motion.standard, value: current)
             }
+            .fadingEdges()
             // A third of the way down, as Music keeps it, so the lines to come show beneath.
             .onChange(of: current, initial: true) {
                 withAnimation(reduceMotion ? nil : Motion.standard) {
@@ -85,5 +97,18 @@ private struct SyncedLyrics: View {
                 }
             }
         }
+    }
+}
+
+extension View {
+    /// Lines scroll out through a fade rather than being cut off at the panel's edge.
+    fileprivate func fadingEdges() -> some View {
+        mask(
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
+                        .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+        )
     }
 }

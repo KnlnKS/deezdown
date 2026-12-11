@@ -1,8 +1,11 @@
 import DeezDownKit
 import SwiftUI
 
-/// Sits on the artwork, so it needs its own ground to stay legible over any cover.
+/// Sits on the artwork, so it needs its own ground to stay legible over any cover. Only the
+/// card's main action is tinted, so the two don't compete.
 struct CardLabelStyle: LabelStyle {
+    var isPrimary = false
+
     func makeBody(configuration: Configuration) -> some View {
         Label {
             configuration.title
@@ -11,7 +14,7 @@ struct CardLabelStyle: LabelStyle {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                .glassEffect(.regular.tint(.brand).interactive(), in: .circle)
+                .glassEffect(.regular.tint(isPrimary ? Color.brand : Color.black.opacity(0.35)).interactive(), in: .circle)
         }
         .labelStyle(.iconOnly)
     }
@@ -40,10 +43,13 @@ struct MediaMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator: Navigator?
     @Environment(\.currentRoute) private var currentRoute
+    @Environment(\.playContext) private var context
     var subject: Subject
+    /// Off where playing afresh would throw away the queue the track is already in.
+    var playsNow = true
 
     var body: some View {
-        if case .page = subject { Button("Play") { play(.now) } }
+        if playsNow { Button("Play") { play(.now) } }
         Button("Play Next") { play(.next) }
         Button("Add to Queue") { play(.last) }
         Divider()
@@ -51,7 +57,7 @@ struct MediaMenu: View {
         if case .tracks(let tracks) = subject, tracks.count == 1 {
             Divider()
             destination("Go to Artist", .artist(tracks[0].artistID))
-            destination("Go to Album", .album(tracks[0].albumID))
+            destination("Go to Album", .album(tracks[0].albumID), preview: PagePreview(albumOf: tracks[0]))
         }
         if links.count == 1, let url = links[0].webURL {
             Divider()
@@ -69,6 +75,7 @@ struct MediaMenu: View {
 
     private func play(_ placement: PlayQueue.Placement) {
         switch subject {
+        case .tracks(let tracks) where placement == .now: model.player.play(tracks, within: context)
         case .tracks(let tracks): model.player.place(tracks, placement)
         case .page(let route): Task { await model.play(route, placement) }
         }
@@ -76,16 +83,16 @@ struct MediaMenu: View {
 
     /// The page the row is already sitting on isn't offered as somewhere to go.
     @ViewBuilder
-    private func destination(_ title: String, _ route: Route) -> some View {
+    private func destination(_ title: String, _ route: Route, preview: PagePreview? = nil) -> some View {
         if route != currentRoute, let navigator {
-            Button(title) { navigator.open(route) }
+            Button(title) { navigator.open(route, preview: preview) }
         }
     }
 }
 
 extension View {
-    func mediaContextMenu(_ subject: MediaMenu.Subject) -> some View {
-        contextMenu { MediaMenu(subject: subject) }
+    func mediaContextMenu(_ subject: MediaMenu.Subject, playsNow: Bool = true) -> some View {
+        contextMenu { MediaMenu(subject: subject, playsNow: playsNow) }
     }
 }
 
@@ -103,11 +110,17 @@ struct ExplicitBadge: View {
 struct SectionHeader<Trailing: View>: View {
     var title: String
     var subtitle: String?
+    /// Heads the whole page, for one with no artwork to do it.
+    var isPageTitle: Bool
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+    init(
+        _ title: String, subtitle: String? = nil, isPageTitle: Bool = false,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+    ) {
         self.title = title
         self.subtitle = subtitle
+        self.isPageTitle = isPageTitle
         self.trailing = trailing
     }
 
@@ -115,7 +128,8 @@ struct SectionHeader<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.title3.weight(.semibold))
+                    .font(isPageTitle ? .system(size: 30, weight: .heavy) : .title3.weight(.semibold))
+                    .fontWidth(isPageTitle ? .condensed : .standard)
                     .tracking(-0.2)
                 if let subtitle {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
@@ -127,52 +141,65 @@ struct SectionHeader<Trailing: View>: View {
     }
 }
 
-/// A card is a link to whatever it shows, so it carries its own navigation rather than
-/// making every grid wrap it.
+/// A card is a link to whatever it shows, and what it shows heads the page until the page
+/// arrives. It goes through the navigator, as every move to another page does, so the search
+/// field hears of it and lets go of the keyboard.
 struct MediaCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(Navigator.self) private var navigator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var picture: Artwork
-    var title: String
-    var subtitle: String
+    var preview: PagePreview
     var route: Route
 
     @State private var hovering = false
 
     var body: some View {
-        NavigationLink(value: route) { card }
+        Button { navigator.open(route, preview: preview) } label: { card }
             .buttonStyle(.plain)
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
-                FillingArtworkView(picture: picture)
+                FillingArtworkView(picture: preview.picture)
+                    .overlay(alignment: .topTrailing) {
+                        if model.downloaded[route.link] != nil {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(.white, Color.success)
+                                .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                                .padding(8)
+                                .accessibilityLabel("Downloaded")
+                        }
+                    }
                 // Made only while hovered: a grid's worth of glass kept hidden would weigh on every
                 // layout pass, a live resize included.
                 if hovering {
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
-                            Button("Play", systemImage: "play.fill", action: play).help("Play")
-                            DownloadButton(link: route.link, variant: .none)
+                            Button("Play", systemImage: "play.fill", action: play)
+                                .labelStyle(CardLabelStyle(isPrimary: true))
+                                .help("Play")
+                            DownloadButton(link: route.link, variant: .none).labelStyle(CardLabelStyle())
                         }
-                        .labelStyle(CardLabelStyle())
                         .pressable()
                     }
                     .padding(10)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .bottomTrailing).combined(with: .opacity))
                 }
             }
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(preview.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                if !preview.subtitle.isEmpty {
+                    Text(preview.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
-        .animation(Motion.momentum, value: hovering)
+        .animation(Motion.reveal(hovering), value: hovering)
         .mediaContextMenu(.page(route))
         .accessibilityAction(named: "Play", play)
         .accessibilityAction(named: "Download") { model.download(route.link) }
@@ -183,24 +210,33 @@ struct MediaCard: View {
 
 extension MediaCard {
     init(_ album: AlbumSummary, subtitle: String? = nil) {
-        self.init(
-            picture: album.cover, title: album.title,
-            subtitle: subtitle ?? album.artist, route: .album(album.id)
+        preview = PagePreview(
+            picture: album.cover, kind: album.recordType.displayName, title: album.title, subtitle: subtitle ?? album.artist
         )
+        route = .album(album.id)
     }
 
     init(_ artist: ArtistSummary) {
-        self.init(
-            picture: artist.picture, title: artist.name,
-            subtitle: "\(artist.fans.formatted()) fans", route: .artist(artist.id)
+        preview = PagePreview(
+            picture: artist.picture, kind: "Artist", title: artist.name, subtitle: "\(artist.fans.formatted()) fans"
         )
+        route = .artist(artist.id)
+    }
+
+    init(_ top: TopResult) {
+        switch top {
+        case .artist(let artist): self.init(artist)
+        case .album(let album): self.init(album)
+        case .playlist(let playlist): self.init(playlist)
+        }
     }
 
     init(_ playlist: PlaylistSummary, title: String? = nil, subtitle: String? = nil) {
-        self.init(
-            picture: playlist.picture, title: title ?? playlist.title,
-            subtitle: subtitle ?? playlist.trackCount.tracksLabel, route: .playlist(playlist.id)
+        preview = PagePreview(
+            picture: playlist.picture, kind: "Playlist", title: title ?? playlist.title,
+            subtitle: subtitle ?? playlist.trackCount.tracksLabel
         )
+        route = .playlist(playlist.id)
     }
 }
 
@@ -212,17 +248,32 @@ struct ToastView: View {
         // The animation sits outside the condition so the toast's arrival and exit animate too.
         ZStack {
             if let toast = model.toasts.current {
-                Label(toast.message, systemImage: symbol(toast.kind))
-                    .font(.callout)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .foregroundStyle(tint(toast.kind))
-                    .glassEffect(.regular, in: .capsule)
-                    .padding(.bottom, 22)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                HStack(spacing: 12) {
+                    Label(toast.message, systemImage: symbol(toast.kind)).foregroundStyle(tint(toast.kind))
+                    if let action = toast.action {
+                        Button(action.title) {
+                            action.perform()
+                            model.toasts.dismiss()
+                        }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.brand)
+                    }
+                    if toast.kind == .failure {
+                        Button("Dismiss", systemImage: "xmark", action: model.toasts.dismiss)
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.callout)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.bottom, 22)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(Motion.momentum, value: model.toasts.current?.id)
+        .animation(Motion.standard, value: model.toasts.current?.id)
     }
 
     private func symbol(_ kind: Toast.Kind) -> String {
@@ -252,6 +303,11 @@ extension Int {
         return String(format: "%d:%02d", minutes, seconds)
     }
 
+    /// As a player counts it: 1:02:03, where a duration rounds off to the minute.
+    var timecode: String {
+        self < 3600 ? formattedDuration : String(format: "%d:%02d:%02d", self / 3600, self / 60 % 60, self % 60)
+    }
+
     var tracksLabel: String { "\(self) track\(self == 1 ? "" : "s")" }
 }
 
@@ -264,20 +320,19 @@ extension View {
 
 /// The top of an album, artist or playlist page: its artwork, what it is, and ways to play and
 /// download it.
-struct DetailHeader<Details: View>: View {
+struct DetailHeader<Details: View, Download: View>: View {
     @Environment(AppModel.self) private var model
     var tracks: [TrackSummary]
     var picture: Artwork
     var kind: String
     var title: String
     var explicit = false
-    var link: DeezerLink
-    var download: String
     @ViewBuilder var details: () -> Details
+    @ViewBuilder var download: () -> Download
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 20) {
-            ArtworkView(picture: picture, side: 190, corner: Metrics.cardCorner)
+            ArtworkView(picture: picture, side: Metrics.headerArtwork, corner: Metrics.cardCorner)
                 .shadow(color: .black.opacity(0.28), radius: 22, y: 10)
 
             VStack(alignment: .leading, spacing: 10) {
@@ -307,7 +362,7 @@ struct DetailHeader<Details: View>: View {
                     Button("Play", systemImage: "play.fill") { model.player.place(tracks, .now) }
                         .buttonStyle(.borderedProminent)
                         .disabled(tracks.isEmpty)
-                    DownloadButton(title: download, link: link)
+                    download()
                 }
                 .controlSize(.large)
                 .fixedSize()
@@ -315,6 +370,49 @@ struct DetailHeader<Details: View>: View {
             }
             Spacer(minLength: 0)
         }
+    }
+}
+
+extension DetailHeader where Details == Text {
+    /// The header as the link that led to the page described it, standing in until the page
+    /// itself arrives. Put in the page's own container, nothing moves when it does.
+    init(_ preview: PagePreview, @ViewBuilder download: @escaping () -> Download) {
+        self.init(
+            tracks: [], picture: preview.picture, kind: preview.kind, title: preview.title,
+            details: { Text(preview.subtitle) }, download: download
+        )
+    }
+}
+
+extension View {
+    /// Names the page in the toolbar once its own heading has scrolled out of sight.
+    func scrolledTitle(_ title: String) -> some View {
+        modifier(ScrolledTitle(title: title))
+    }
+}
+
+private struct ScrolledTitle: ViewModifier {
+    var title: String
+    @State private var isScrolled = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > Metrics.headerArtwork
+            } action: {
+                isScrolled = $1
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .opacity(isScrolled ? 1 : 0)
+                        .animation(Motion.quick, value: isScrolled)
+                }
+                // Glass of its own would sit there empty until the page scrolls.
+                .sharedBackgroundVisibility(.hidden)
+            }
     }
 }
 
@@ -332,7 +430,7 @@ struct UnderlineTabs<Value: Hashable>: View {
                     selection = option.value
                 } label: {
                     Text(option.title)
-                        .font(.callout.weight(selection == option.value ? .semibold : .regular))
+                        .font(.callout.weight(.medium))
                         .foregroundStyle(selection == option.value ? .primary : .secondary)
                         .padding(.bottom, 8)
                         // Overlaying keeps the rule exactly as wide as its label.
@@ -350,7 +448,7 @@ struct UnderlineTabs<Value: Hashable>: View {
             }
             Spacer(minLength: 0)
         }
-        .animation(Motion.standard, value: selection)
+        .animation(Motion.quick, value: selection)
     }
 }
 

@@ -114,7 +114,7 @@ private struct GeneralSettings: View {
             Section("Extras") {
                 Toggle("Write an .m3u8 playlist file", isOn: $settings.createM3U8File)
                 if settings.createM3U8File {
-                    TemplateField(
+                    CodeField(
                         "Playlist filename", text: $settings.playlistFilenameTemplate,
                         tokens: PathBuilder.collectionTokens
                     )
@@ -125,8 +125,7 @@ private struct GeneralSettings: View {
             }
 
             Section {
-                TextField("Run after each download", text: $settings.executeCommand, prompt: Text("Shell command"))
-                    .font(.system(.callout, design: .monospaced))
+                CodeField("Run after each download", text: $settings.executeCommand, prompt: "Shell command")
             } footer: {
                 Text("%folder% and %filename% are replaced with the download's folder and, for a single track, its file.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -152,23 +151,23 @@ private struct NamingSettings: View {
     var body: some View {
         SettingsForm {
             Section("Filenames") {
-                TemplateField("Single track", text: $settings.tracknameTemplate, tokens: PathBuilder.trackTokens)
-                TemplateField("Album track", text: $settings.albumTracknameTemplate, tokens: PathBuilder.trackTokens)
-                TemplateField("Playlist track", text: $settings.playlistTracknameTemplate, tokens: PathBuilder.trackTokens)
+                CodeField("Single track", text: $settings.tracknameTemplate, tokens: PathBuilder.trackTokens)
+                CodeField("Album track", text: $settings.albumTracknameTemplate, tokens: PathBuilder.trackTokens)
+                CodeField("Playlist track", text: $settings.playlistTracknameTemplate, tokens: PathBuilder.trackTokens)
             }
 
             Section("Folders") {
                 Toggle("Artist folder", isOn: $settings.createArtistFolder)
                 if settings.createArtistFolder {
-                    TemplateField("Artist folder name", text: $settings.artistNameTemplate, tokens: PathBuilder.artistTokens)
+                    CodeField("Artist folder name", text: $settings.artistNameTemplate, tokens: PathBuilder.artistTokens)
                 }
                 Toggle("Album folder", isOn: $settings.createAlbumFolder)
                 if settings.createAlbumFolder {
-                    TemplateField("Album folder name", text: $settings.albumNameTemplate, tokens: PathBuilder.albumTokens)
+                    CodeField("Album folder name", text: $settings.albumNameTemplate, tokens: PathBuilder.albumTokens)
                 }
                 Toggle("Playlist folder", isOn: $settings.createPlaylistFolder)
                 if settings.createPlaylistFolder {
-                    TemplateField("Playlist folder name", text: $settings.playlistNameTemplate, tokens: PathBuilder.playlistTokens)
+                    CodeField("Playlist folder name", text: $settings.playlistNameTemplate, tokens: PathBuilder.playlistTokens)
                 }
                 Toggle("CD folder for multi-disc albums", isOn: $settings.createCDFolder)
                 Toggle("Folder for single tracks too", isOn: $settings.createSingleFolder)
@@ -190,34 +189,41 @@ private struct NamingSettings: View {
     }
 }
 
-private struct TemplateField: View {
+/// A field for text that's taken to the letter, set in the monospace that says so, beside a menu
+/// of the placeholders it understands when it has any. The field hides its own label, so the
+/// form's label beside it keeps the form's face.
+private struct CodeField: View {
     var title: String
     @Binding var text: String
+    var prompt: String
     var tokens: [String]
 
-    init(_ title: String, text: Binding<String>, tokens: [String]) {
+    init(_ title: String, text: Binding<String>, prompt: String = "", tokens: [String] = []) {
         self.title = title
         _text = text
+        self.prompt = prompt
         self.tokens = tokens
     }
 
     var body: some View {
         LabeledContent(title) {
             HStack(spacing: 6) {
-                TextField(title, text: $text)
+                TextField(title, text: $text, prompt: Text(prompt))
                     .labelsHidden()
                     .font(.system(.callout, design: .monospaced))
-                Menu {
-                    ForEach(tokens, id: \.self) { token in
-                        Button("%\(token)%") { text += "%\(token)%" }
+                if !tokens.isEmpty {
+                    Menu {
+                        ForEach(tokens, id: \.self) { token in
+                            Button("%\(token)%") { text += "%\(token)%" }
+                        }
+                    } label: {
+                        Label("Insert Placeholder", systemImage: "curlybraces").labelStyle(.iconOnly)
                     }
-                } label: {
-                    Image(systemName: "curlybraces")
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Insert a placeholder")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Insert a placeholder")
             }
         }
     }
@@ -241,7 +247,7 @@ private struct ArtworkSettings: View {
             Section("Saved alongside the music") {
                 Toggle("Save album cover", isOn: $settings.saveArtwork)
                 if settings.saveArtwork {
-                    TemplateField("Cover filename", text: $settings.coverImageTemplate, tokens: PathBuilder.albumTokens)
+                    CodeField("Cover filename", text: $settings.coverImageTemplate, tokens: PathBuilder.albumTokens)
                     Picker("Format", selection: $settings.localArtworkFormat) {
                         Text("JPEG").tag("jpg")
                         Text("PNG").tag("png")
@@ -250,7 +256,7 @@ private struct ArtworkSettings: View {
                 }
                 Toggle("Save artist image", isOn: $settings.saveArtworkArtist)
                 if settings.saveArtworkArtist {
-                    TemplateField(
+                    CodeField(
                         "Artist image filename", text: $settings.artistImageTemplate,
                         tokens: PathBuilder.artistTokens
                     )
@@ -315,6 +321,7 @@ private struct TagsSettings: View {
 private struct MetadataSettings: View {
     @Environment(AppModel.self) private var model
     @Binding var settings: DownloadSettings
+    @State private var confirmsReset = false
 
     var body: some View {
         SettingsForm {
@@ -334,8 +341,7 @@ private struct MetadataSettings: View {
             }
 
             Section {
-                TextField("Date format", text: $settings.dateFormat)
-                    .font(.system(.callout, design: .monospaced))
+                CodeField("Date format", text: $settings.dateFormat)
             } header: {
                 Text("Dates")
             } footer: {
@@ -344,7 +350,12 @@ private struct MetadataSettings: View {
             }
 
             Section {
-                Button("Reset All Settings…", role: .destructive) { model.resetSettings() }
+                Button("Reset All Settings…", role: .destructive) { confirmsReset = true }
+                    .confirmationDialog("Reset every setting to its default?", isPresented: $confirmsReset) {
+                        Button("Reset All Settings", role: .destructive, action: model.resetSettings)
+                    } message: {
+                        Text("The download location, naming, artwork, tag and metadata choices all go back to how they started.")
+                    }
             } footer: {
                 Text("Restores every setting on every tab to its default.")
                     .font(.caption).foregroundStyle(.secondary)

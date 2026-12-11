@@ -4,7 +4,8 @@ import SwiftUI
 actor ArtworkLoader {
     static let shared = ArtworkLoader()
 
-    private let cache = NSCache<NSURL, NSImage>()
+    /// Safe from any thread by its own design, so a view can look in it without a turn on the actor.
+    private nonisolated(unsafe) let cache = NSCache<NSURL, NSImage>()
     private var inFlight: [URL: Task<NSImage?, Never>] = [:]
     private let session: URLSession
 
@@ -26,8 +27,17 @@ actor ArtworkLoader {
         steps.first { $0 >= size } ?? 1200
     }
 
+    private static func url(for picture: Artwork, size: Int) -> URL? {
+        picture.url(size: step(for: size), format: .jpeg(quality: 80))
+    }
+
+    /// What's already decoded, to draw at once rather than after a frame of placeholder and a fade.
+    nonisolated func cached(_ picture: Artwork, size: Int) -> NSImage? {
+        Self.url(for: picture, size: size).flatMap { cache.object(forKey: $0 as NSURL) }
+    }
+
     func image(for picture: Artwork, size: Int) async -> NSImage? {
-        guard let url = picture.url(size: Self.step(for: size), format: .jpeg(quality: 80)) else { return nil }
+        guard let url = Self.url(for: picture, size: size) else { return nil }
         if let cached = cache.object(forKey: url as NSURL) { return cached }
         if let running = inFlight[url] { return await running.value }
 
@@ -68,7 +78,7 @@ private struct ArtworkContent<Outline: InsettableShape>: View {
     @State private var loaded: (picture: Artwork, image: NSImage?)?
 
     var body: some View {
-        let image = loaded?.picture == picture ? loaded?.image : nil
+        let image = loaded?.picture == picture ? loaded?.image : ArtworkLoader.shared.cached(picture, size: requestedSize)
         shape.fill(Color.sunken)
             .aspectRatio(1, contentMode: .fit)
             .overlay {

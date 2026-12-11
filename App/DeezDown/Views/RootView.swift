@@ -24,7 +24,8 @@ struct RootView: View {
             switch command.kind {
             case .findInSearch: searching = true
             case .showDownloads: navigator.show(.downloads)
-            case .toggle(let panel): navigator.toggle(panel)
+            case .toggle(let panel): Motion.instantly { navigator.toggle(panel) }
+            case .toggleNowPlaying: Motion.instantly { navigator.showsNowPlaying.toggle() }
             }
         }
     }
@@ -40,7 +41,9 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .trailing) { SidePanel() }
-        .modifier(PanelEscape(navigator: navigator))
+        .accessibilityHidden(navigator.showsNowPlaying)
+        .overlay { NowPlayingStage() }
+        .modifier(EscapeCloses(navigator: navigator))
         .environment(navigator)
         // Music's search: the system's glass field at the trailing end of the toolbar.
         .searchable(
@@ -48,13 +51,14 @@ struct RootView: View {
             prompt: "Artists, albums, tracks, or a Deezer link"
         )
         .searchFocused($searching)
+        .onChange(of: navigator.arrivals) { searching = false }
         .onSubmit(of: .search, submitSearch)
         .toolbar(removing: .title)
         .toolbar {
             // The stack's own back button comes and goes; this one stays put, dimmed at the root.
             ToolbarItem(placement: .navigation) {
-                Button("Back", systemImage: "chevron.left") { navigator.path.removeLast() }
-                    .disabled(navigator.path.isEmpty)
+                Button("Back", systemImage: "chevron.left", action: navigator.back)
+                    .disabled(!navigator.canGoBack)
                     .keyboardShortcut("[")
                     .help("Back")
             }
@@ -89,7 +93,7 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clearsPanel(.scrollContent)
             .overlay(alignment: .bottom) { ToastView().clearsPanel(.fixed) }
-            .safeAreaBar(edge: .bottom) { NowPlayingBar().clearsPanel(.fixed) }
+            .safeAreaBar(edge: .bottom) { NowPlayingBar() }
             .navigationBarBackButtonHidden()
     }
 
@@ -102,11 +106,23 @@ struct RootView: View {
 }
 
 struct LoadingScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var isSlow = false
+
     var body: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large)
             Text("Signing in…").foregroundStyle(.secondary)
+            // The keychain can sit on its answer behind a prompt that's gone unseen; this is the way past.
+            Button("Sign In Another Way", action: model.stopRestoring)
+                .buttonStyle(.link)
+                .opacity(isSlow ? 1 : 0)
+                .disabled(!isSlow)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task {
+            try? await Task.sleep(for: .seconds(6))
+            withAnimation(Motion.quick) { isSlow = true }
+        }
     }
 }
